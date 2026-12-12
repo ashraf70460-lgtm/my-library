@@ -8,6 +8,9 @@ import { Monogram } from './Authors';
 import { askClaude, isHostedByClaude } from '../lib/claude';
 import { genreLabel } from '../lib/genres';
 import { BooksToAdd, OnlineRecs, Wishlist } from '../components/Recommendations';
+import { explain } from '../lib/why';
+import { fmtDate } from '../i18n';
+import type { Book } from '../types';
 
 export default function DiscoverPage() {
   const t = useT();
@@ -34,6 +37,13 @@ export default function DiscoverPage() {
     unread.forEach((b) => b.authors.forEach((a) => { if (!readAuthors.has(a)) m.set(a, (m.get(a) || 0) + b.genres.filter((x) => g.has(x)).length + b.countries.filter((x) => c.has(x)).length + 0.1); }));
     return [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 24).map(([a]) => a);
   }, [liked, unread]);
+  const authorWhy = (a: string) => {
+    const theirs = unread.filter((b) => b.authors.includes(a));
+    const g = theirs.flatMap((b) => b.genres).find((x) => liked.some((l) => l.genres.includes(x)));
+    if (g) return genreLabel(g, lang);
+    const c = theirs.flatMap((b) => b.countries).find((x) => liked.some((l) => l.countries.includes(x)));
+    return c ? countryById(c)?.lit[lang] : '';
+  };
   const asian = useMemo(() => unread.filter((b) => b.countries.some((c) => countryById(c)?.regions.some((r) => ['east-asia', 'south-asia', 'southeast-asia', 'central-asia'].includes(r)))), [unread]);
   const gems = useMemo(() => {
     const cnt = new Map<string, number>(); books.forEach((b) => b.countries.forEach((c) => cnt.set(c, (cnt.get(c) || 0) + 1)));
@@ -53,6 +63,41 @@ export default function DiscoverPage() {
     for (const b of books) for (const c of b.countries) { own.set(c, (own.get(c) || 0) + 1); if (b.status === 'completed' || b.status === 'reading') read.set(c, (read.get(c) || 0) + 1); }
     return [...own.entries()].filter(([c, n]) => n >= 1 && (read.get(c) || 0) === 0).sort((a, b) => b[1] - a[1])[0]?.[0];
   }, [books]);
+
+  // "Continue exploring this subject": the subjects of the books you opened most recently
+  const explore = useMemo(() => {
+    const recent = books.filter((b) => b.lastOpenedAt && (b.status === 'reading' || b.status === 'completed')).sort((a, b) => b.lastOpenedAt! - a.lastOpenedAt!);
+    const out: { topic: string; label: string; from: Book; list: Book[] }[] = [];
+    for (const a of recent) {
+      const topics = [...(a.subjects || []).map((x) => ({ k: 's:' + x, label: x, test: (b: Book) => !!b.subjects?.includes(x) })), ...a.genres.map((g) => ({ k: 'g:' + g, label: genreLabel(g, lang), test: (b: Book) => b.genres.includes(g) }))];
+      for (const tp of topics) {
+        if (out.some((o) => o.topic === tp.k)) continue;
+        const list = unread.filter((b) => b.id !== a.id && tp.test(b)).sort((x, y) => Number(y.countries.some((c) => a.countries.includes(c))) - Number(x.countries.some((c) => a.countries.includes(c))));
+        if (list.length) { out.push({ topic: tp.k, label: tp.label, from: a, list }); break; }
+      }
+      if (out.length >= 2) break;
+    }
+    return out;
+  }, [books, unread, lang]);
+
+  // Build every shelf in order, so a book appears in only one section (no repetition)
+  const shelves = useMemo(() => {
+    const used = new Set<string>(pick ? [pick.id] : []);
+    const take = (list: Book[], n = 14) => { const r = list.filter((b) => !used.has(b.id)).slice(0, n); r.forEach((b) => used.add(b.id)); return r; };
+    const cnt = new Map<string, number>(); books.forEach((b) => b.countries.forEach((c) => cnt.set(c, (cnt.get(c) || 0) + 1)));
+    const lit = (b: Book) => b.countries.map((c) => countryById(c)?.lit[lang]).filter(Boolean)[0] as string | undefined;
+    const why = (b: Book) => explain(b, liked, t, lang);
+    const sec: { key: string; title: string; sub?: string; books: Book[]; reason: (b: Book) => string; action?: React.ReactNode }[] = [];
+    for (const e of explore) { const l = take(e.list, 12); if (l.length) sec.push({ key: 'ex' + e.topic, title: t('disc.continue', { topic: e.label }), sub: t('why.continueSub', { title: e.from.title }), books: l, reason: (b) => b.subjects?.length ? b.subjects.slice(0, 2).join(' · ') : [e.label, lit(b)].filter(Boolean).join(' · ') }); }
+    const sim = take(rot(similar, (b) => b.id)); if (sim.length) sec.push({ key: 'sim', title: t('disc.similar'), books: sim, reason: why });
+    if (favAuthor) { const l = take(unread.filter((b) => b.authors.includes(favAuthor))); if (l.length) sec.push({ key: 'fav', title: t('disc.byFav', { a: favAuthor }), books: l, reason: () => t('why.favAuthor', { a: favAuthor }) }); }
+    const fg = take(forgotten); if (fg.length) sec.push({ key: 'fg', title: t('disc.forgotten'), books: fg, reason: (b) => t('why.forgotten', { d: fmtDate(lang, b.addedAt) }) });
+    const gm = take(rot(gems, (b) => b.id)); if (gm.length) sec.push({ key: 'gm', title: t('disc.gems'), books: gm, reason: (b) => { const c = b.countries[0]; return t('why.gem', { n: cnt.get(c) || 1, lit: lit(b) || '' }); } });
+    const as = take(rot(asian, (b) => b.id)); if (as.length) sec.push({ key: 'as', title: t('disc.asian'), books: as, reason: (b) => lit(b) || '' });
+    if (unexplored) { const l = take(unread.filter((b) => b.countries.includes(unexplored))); if (l.length) sec.push({ key: 'un', title: `${t('disc.unexplored')}: ${countryName(unexplored, lang)}`, books: l, reason: () => t('why.unexplored', { lit: countryById(unexplored)?.lit[lang] || '' }), action: <Button size="sm" variant="ghost" onClick={() => s.navigate({ name: 'country', id: unexplored })}>{t('seeAll')}</Button> }); }
+    const sh = take(short, 12); if (sh.length) sec.push({ key: 'sh', title: t('disc.short'), books: sh, reason: (b) => t('pages.count', { n: b.pages || 0 }) });
+    return sec;
+  }, [explore, similar, favAuthor, forgotten, gems, asian, unexplored, short, liked, unread, books, lang, daySeed, pick?.id]);
 
   if (!books.length) return <div><PageTitle title={t('disc.title')} /><div className="mb-10"><EmptyState title={t('disc.empty')} actions={<Button variant="primary" onClick={() => s.navigate({ name: 'import' })}>{t('nav.import')}</Button>} /></div><BooksToAdd /><Wishlist /></div>;
 
@@ -78,18 +123,17 @@ export default function DiscoverPage() {
       )}
       {isHostedByClaude() && <AskClaude />}
       <div className="mb-4 flex items-center gap-3"><span className="rounded-full bg-forest px-3 py-1 text-xs font-semibold text-ivory">{t('disc.inLibrary')}</span><span className="h-px flex-1 bg-line" /></div>
-      {similar.length > 0 && <section className="mb-10"><SectionHeader title={t('disc.similar')} /><Shelf books={rot(similar, (b) => b.id).slice(0, 14)} /></section>}
+      {shelves.filter((x) => x.key.startsWith('ex') || x.key === 'sim').map((x) => (
+        <section key={x.key} className="mb-10"><SectionHeader title={x.title} sub={x.sub} action={x.action} /><Shelf books={x.books} reasons={Object.fromEntries(x.books.map((b) => [b.id, x.reason(b)]))} /></section>
+      ))}
       {mayLike.length > 0 && (
         <section className="mb-10"><SectionHeader title={t('disc.mayLike')} />
-          <div className="flex flex-wrap gap-2">{rot(mayLike, (a) => a).slice(0, 10).map((a) => <button key={a} type="button" onClick={() => s.navigate({ name: 'author', id: a })} className="flex items-center gap-2 rounded-full border border-line bg-card py-1 pe-3 ps-1 text-sm hover:border-forest/40"><Monogram name={a} size={28} /><span dir="auto">{a}</span></button>)}</div>
+          <div className="flex flex-wrap gap-2">{rot(mayLike, (a) => a).slice(0, 10).map((a) => <button key={a} type="button" onClick={() => s.navigate({ name: 'author', id: a })} className="flex items-center gap-2 rounded-full border border-line bg-card py-1 pe-3 ps-1 text-sm hover:border-forest/40"><Monogram name={a} size={28} /><span dir="auto">{a}</span>{authorWhy(a) && <span className="text-xs text-forest">· {authorWhy(a)}</span>}</button>)}</div>
         </section>
       )}
-      {forgotten.length > 0 && <section className="mb-10"><SectionHeader title={t('disc.forgotten')} /><Shelf books={forgotten} /></section>}
-      {gems.length > 0 && <section className="mb-10"><SectionHeader title={t('disc.gems')} /><Shelf books={rot(gems, (b) => b.id).slice(0, 14)} /></section>}
-      {asian.length > 0 && <section className="mb-10"><SectionHeader title={t('disc.asian')} /><Shelf books={rot(asian, (b) => b.id).slice(0, 14)} /></section>}
-      {favAuthor && <section className="mb-10"><SectionHeader title={t('disc.byFav', { a: favAuthor })} /><Shelf books={unread.filter((b) => b.authors.includes(favAuthor))} /></section>}
-      {unexplored && <section className="mb-10"><SectionHeader title={`${t('disc.unexplored')}: ${countryName(unexplored, lang)}`} action={<Button size="sm" variant="ghost" onClick={() => s.navigate({ name: 'country', id: unexplored })}>{t('seeAll')}</Button>} /><Shelf books={unread.filter((b) => b.countries.includes(unexplored))} /></section>}
-      {short.length > 0 && <section className="mb-10"><SectionHeader title={t('disc.short')} /><Shelf books={short} /></section>}
+      {shelves.filter((x) => !x.key.startsWith('ex') && x.key !== 'sim').map((x) => (
+        <section key={x.key} className="mb-10"><SectionHeader title={x.title} sub={x.sub} action={x.action} /><Shelf books={x.books} reasons={Object.fromEntries(x.books.map((b) => [b.id, x.reason(b)]))} /></section>
+      ))}
       <div className="mb-4 mt-4 flex items-center gap-3"><span className="rounded-full bg-[#c9a46b] px-3 py-1 text-xs font-semibold text-[#23211e]">{t('disc.notOwned')}</span><span className="h-px flex-1 bg-line" /></div>
       <BooksToAdd />
       <OnlineRecs />

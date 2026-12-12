@@ -152,7 +152,7 @@ export function BookGrid({ books, view = 'grid', selectable, selected, onToggle 
 }
 
 /** Horizontal shelf of covers. */
-export function Shelf({ books, empty }: { books: Book[]; empty?: React.ReactNode }) {
+export function Shelf({ books, empty, reasons }: { books: Book[]; empty?: React.ReactNode; reasons?: Record<string, string> }) {
   const s = useStore();
   if (!books.length) return <>{empty}</>;
   return (
@@ -162,6 +162,7 @@ export function Shelf({ books, empty }: { books: Book[]; empty?: React.ReactNode
           <BookCover book={b} className="w-full" />
           <div className="serif mt-2 line-clamp-2 text-sm font-semibold leading-snug" dir="auto">{b.title}</div>
           <div className="line-clamp-1 text-xs text-muted" dir="auto">{b.authors[0] || ''}</div>
+          {reasons?.[b.id] && <div className="mt-1 line-clamp-2 text-[11px] leading-snug text-forest" dir="auto">{reasons[b.id]}</div>}
         </button>
       ))}
     </div>

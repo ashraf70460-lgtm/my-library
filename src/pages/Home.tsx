@@ -4,6 +4,7 @@ import { useStore, useT, useLang, useBooks, useSessions, useAnnotations, useColl
 import { countryById, countries as allCountries } from '../lib/world';
 import { genreLabel } from '../lib/genres';
 import { Monogram } from './Authors';
+import { reasonsFor, likedBooks } from '../lib/why';
 import { useFavoriteAuthors } from './Favorites';
 import { Button, Card, EmptyState, Ring, SectionHeader, Watermark } from '../components/ui';
 import { ContinueCard, Shelf, BookCover } from '../components/books';
@@ -87,7 +88,7 @@ export default function HomePage() {
 
         <section className="mb-10">
           <SectionHeader title={t('home.recommended')} />
-          <Shelf books={recommended.slice(0, 12)} />
+          <Shelf books={recommended.slice(0, 12)} reasons={reasonsFor(recommended.slice(0, 12), likedBooks(books), t, lang)} />
         </section>
 
         <section className="mb-10">
