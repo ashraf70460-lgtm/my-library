@@ -15,6 +15,8 @@ export interface TocItem {
   level?: number;
 }
 
+export type MetaSource = 'you' | 'folder' | 'file' | 'filename' | 'openlibrary' | 'ai';
+
 export interface Book extends Base {
   title: string;
   altTitles?: string[]; // titles in other languages
@@ -61,6 +63,7 @@ export interface Book extends Base {
   pubCountry?: string; // country of publication (country id)
   subjects?: string[]; // subject headings
   unverified?: string[]; // fields filled automatically that still need checking
+  metaSource?: Record<string, MetaSource>; // where each detail came from (confidence)
 }
 
 export interface Annotation extends Base {
@@ -156,6 +159,7 @@ export interface Filters {
   tag?: string;
   region?: string;
   archived?: boolean; // show archived books instead of the shelf
+  needsCheck?: boolean; // only books with details still to check
 }
 
 export type ReaderTheme = 'paper' | 'ivory' | 'sepia' | 'light' | 'dark' | 'night' | 'forest' | 'gray';

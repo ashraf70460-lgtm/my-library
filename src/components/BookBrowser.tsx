@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { CheckSquare, Filter, LayoutGrid, List, Save, Search, X, Trash2, FolderPlus, Tag, Globe2, User, Heart, Archive } from 'lucide-react';
+import { CheckSquare, Filter, LayoutGrid, List, Save, Search, X, Trash2, FolderPlus, Tag, Globe2, User, Heart, Archive, BadgeCheck } from 'lucide-react';
 import type { Book, BookStatus, Filters } from '../types';
 import { useStore, useT, useLang, uid } from '../store';
 import { applyFilters, sortBooks } from '../lib/filter';
@@ -79,6 +79,7 @@ export function BookBrowser({ books, preset = {}, hide = [], emptyText }: { book
           </div>
           <div className="flex items-end gap-2">
             <Chip active={!!f.favorite} onClick={() => set('favorite', !f.favorite)}><Heart size={14} />{t('f.favorite')}</Chip>
+            {(f.needsCheck || books.some((b) => b.unverified?.length)) && <Chip active={!!f.needsCheck} onClick={() => set('needsCheck', !f.needsCheck)}><BadgeCheck size={14} />{t('f.needsCheck')} · {books.filter((b) => b.unverified?.length).length}</Chip>}
           </div>
           <div className="flex flex-wrap items-center gap-2 sm:col-span-2 lg:col-span-4">
             <Button variant="ghost" size="sm" onClick={() => setF({})}><X size={14} />{t('clear')}</Button>

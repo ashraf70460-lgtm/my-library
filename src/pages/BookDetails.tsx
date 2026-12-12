@@ -44,7 +44,10 @@ export default function BookPage({ id }: { id: string }) {
     navigator.clipboard?.writeText(txt).then(() => s.toast(t('bd.sharedText')), () => {});
   };
   const unv = new Set(book.unverified || []);
-  const V = ({ f, children }: { f: string; children: React.ReactNode }) => <>{children}{unv.has(f) && <button type="button" title={t('meta.verifyHint')} onClick={() => s.updateBook(id, { unverified: book.unverified!.filter((x) => x !== f) })} className="ms-2 inline-flex items-center gap-1 rounded-full bg-[#c9a46b]/20 px-2 py-0.5 align-middle text-[11px] text-ink hover:bg-[#c9a46b]/35"><BadgeCheck size={12} />{t('meta.verify')}</button>}</>;
+  const srcOf = (f: string) => book.metaSource?.[f];
+  const level = (src?: string) => (!src ? null : src === 'you' || src === 'folder' ? 'high' : src === 'file' || src === 'openlibrary' ? 'medium' : 'low');
+  const Dot = ({ f }: { f: string }) => { const src = srcOf(f); const l = level(src); if (!l) return null; return <span title={`${t('conf.' + l)} · ${t('src.' + src)}`} aria-label={t('conf.' + l)} className={`ms-1.5 inline-block h-2 w-2 rounded-full align-middle ${l === 'high' ? 'bg-forest' : l === 'medium' ? 'bg-[#c9a46b]' : 'bg-wine'}`} />; };
+  const V = ({ f, children }: { f: string; children: React.ReactNode }) => <>{children}<Dot f={f} />{unv.has(f) && <button type="button" title={t('meta.verifyHint')} onClick={() => s.updateBook(id, { unverified: book.unverified!.filter((x) => x !== f) })} className="ms-2 inline-flex items-center gap-1 rounded-full bg-[#c9a46b]/20 px-2 py-0.5 align-middle text-[11px] text-ink hover:bg-[#c9a46b]/35"><BadgeCheck size={12} />{t('meta.verify')}</button>}</>;
   const langName = (l?: string) => l === 'ar' ? t('lang.ar') : l === 'en' ? t('lang.en') : l;
   const exportOriginal = async () => {
     const f = await loadFile(book.fileHash);
@@ -55,13 +58,13 @@ export default function BookPage({ id }: { id: string }) {
     [t('bd.originalTitle'), book.originalTitle],
     [t('bd.altTitles'), book.altTitles?.join(' · ')],
     [t('bd.translator'), book.translator],
-    [t('bd.publisher'), book.publisher],
     [t('bd.date'), book.year ? <V f="year">{book.year}</V> : null],
+    [t('bd.publisher'), book.publisher ? <V f="publisher">{book.publisher}</V> : null],
     [t('bd.language'), book.language ? <V f="language">{langName(book.language)}</V> : null],
     [t('meta.origLang'), book.originalLanguage ? <V f="originalLanguage">{langName(book.originalLanguage)}</V> : null],
     [t('meta.pubCountry'), book.pubCountry ? <V f="pubCountry">{countryName(book.pubCountry, lang)}</V> : null],
     [t('meta.subjects'), book.subjects?.length ? <V f="subjects">{book.subjects.join(' · ')}</V> : null],
-    [t('bd.authors'), unv.has('authors') ? <V f="authors">{book.authors.join('، ')}</V> : null],
+    [t('bd.authors'), book.authors.length && (unv.has('authors') || book.metaSource?.authors) ? <V f="authors">{book.authors.join('، ')}</V> : null],
     [t('bd.origin'), book.countries.length ? <span className="flex flex-wrap gap-1.5">{book.countries.map((c) => <button key={c} type="button" className="underline-offset-2 hover:underline" onClick={() => s.navigate({ name: 'country', id: c })}>{countryName(c, lang)}</button>)}<V f="countries">{null}</V></span> : null],
     [t('bd.genres'), book.genres.length ? <span className="flex flex-wrap gap-1.5">{book.genres.map((g) => <button key={g} type="button" className="rounded-full bg-paper px-2.5 py-0.5 text-sm hover:bg-line" onClick={() => s.navigate({ name: 'genre', id: g })}>{genreLabel(g, lang)}</button>)}<V f="genres">{null}</V></span> : null],
     [t('bd.tags'), book.tags.length ? <span className="flex flex-wrap gap-1.5">{book.tags.map((g) => <button key={g} type="button" className="rounded-full border border-line px-2.5 py-0.5 text-sm hover:bg-paper" onClick={() => s.navigate({ name: 'tag', id: g })}>{g}</button>)}</span> : null],
@@ -136,6 +139,13 @@ export default function BookPage({ id }: { id: string }) {
         <Card>
           <dl className="grid grid-cols-[minmax(0,8rem)_1fr] gap-x-4 gap-y-3 text-[15px]">
             {meta.filter(([, v]) => v).map(([k, v]) => <div key={k} className="contents"><dt className="text-sm text-muted">{k}</dt><dd dir="auto">{v}</dd></div>)}
+            {book.metaSource && Object.keys(book.metaSource).length > 0 && (
+              <div className="col-span-2 flex flex-wrap gap-x-4 gap-y-1 pt-1 text-xs text-muted">
+                <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-forest" />{t('conf.high')}</span>
+                <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#c9a46b]" />{t('conf.medium')}</span>
+                <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-wine" />{t('conf.low')}</span>
+              </div>
+            )}
           </dl>
         </Card>
         <Card>
@@ -187,7 +197,9 @@ function EditBook({ book, onClose }: { book: Book; onClose: () => void }) {
     const newAuthors = split(authors);
     const changed = (f: string) => f === 'authors' ? newAuthors.join('|') !== book.authors.join('|') : JSON.stringify((v as any)[f]) !== JSON.stringify((book as any)[f]);
     const unverified = (book.unverified || []).filter((f) => !changed(f));
-    s.upsert('books', { ...v, unverified: unverified.length ? unverified : undefined, title: v.title.trim() || book.title, authors: split(authors), altTitles: split(alt), pages: v.pages ? Number(v.pages) : undefined, pagesEstimated: v.pages !== book.pages ? false : v.pagesEstimated, rtl: v.language === 'ar' ? true : v.rtl });
+    const metaSource = { ...(book.metaSource || {}) };
+    for (const f of ['title', 'authors', 'countries', 'genres', 'language', 'year', 'publisher', 'originalLanguage', 'pubCountry', 'subjects']) if (changed(f)) metaSource[f] = 'you';
+    s.upsert('books', { ...v, metaSource, unverified: unverified.length ? unverified : undefined, title: v.title.trim() || book.title, authors: split(authors), altTitles: split(alt), pages: v.pages ? Number(v.pages) : undefined, pagesEstimated: v.pages !== book.pages ? false : v.pagesEstimated, rtl: v.language === 'ar' ? true : v.rtl });
     s.toast(t('toast.saved')); onClose();
   };
   const toggleIn = (k: 'genres' | 'countries', id: string) => up({ [k]: v[k].includes(id) ? v[k].filter((x) => x !== id) : [...v[k], id] } as any);
@@ -266,6 +278,8 @@ function Enrich({ book, onClose }: { book: Book; onClose: () => void }) {
     const prev = new Set(cur.unverified || []);
     if (sg.source === 'claude') keys.forEach((k) => prev.add(k)); else keys.forEach((k) => prev.delete(k));
     f.unverified = prev.size ? [...prev] : undefined;
+    f.metaSource = { ...(cur.metaSource || {}) };
+    for (const k of keys) f.metaSource[k] = sg.source === 'claude' ? 'ai' : 'openlibrary';
     s.updateBook(book.id, f);
     s.toast(t('toast.saved'));
   };

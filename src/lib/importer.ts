@@ -3,7 +3,7 @@ import { create } from 'zustand';
 import type { Book, Collection } from '../types';
 import { useStore, uid } from '../store';
 import { saveFile, saveCover, hasFile } from './storage';
-import { extractMetadata, extOf, hashBlob, SUPPORTED, UNSUPPORTED, CHARS_PER_PAGE } from './parse';
+import { extractMetadata, extOf, hashBlob, SUPPORTED, UNSUPPORTED, CHARS_PER_PAGE, guessFromFileName } from './parse';
 import { matchCountryFromName } from './world';
 import { genreDefs } from './genres';
 
@@ -108,7 +108,7 @@ async function importOne(file: Blob, name: string, path: string, hash: string): 
   // Folder rules: follow the user's own shelf organisation.
   const segs = path.split('/').slice(0, -1);
   if (segs.length) book.sourceFolder = segs.join(' / ');
-  let quran = false;
+  let quran = false, folderAuthor = false, folderGenre = false;
   if (prefs.folderRules && segs.length) {
     const newNames = splitList(prefs.newFolderNames);
     const quranNames = splitList(prefs.quranFolderNames);
@@ -122,15 +122,28 @@ async function importOne(file: Blob, name: string, path: string, hash: string): 
       const country = matchCountryFromName(seg);
       if (country) { if (prefs.categoryFromFolder && !book.countries.includes(country)) book.countries.push(country); return; }
       const genre = genreDefs.find((g) => g.en.toLowerCase() === s || g.ar === seg.trim() || (g.ar.length > 3 && seg.includes(g.ar)));
-      if (genre) { if (!book.genres.includes(genre.id)) book.genres.push(genre.id); return; }
+      if (genre) { if (!book.genres.includes(genre.id)) book.genres.push(genre.id); folderGenre = true; return; }
       if (i > 0) authorSeg = seg.trim(); // the first folder is the chosen root (e.g. the whole library)
     });
     if (prefs.authorFromFolder && authorSeg && (book.format === 'pdf' || !book.authors.length)) {
       if (!book.authors.some((a) => a.toLowerCase() === authorSeg!.toLowerCase())) book.authors = [authorSeg];
+      folderAuthor = true;
       book.unverified = book.unverified?.filter((x) => x !== 'authors'); // the user's own folder names the author
     }
   }
   if (quran) { if (!book.genres.includes('religion')) book.genres.push('religion'); }
+
+  // where each detail came from, so the book page can show how sure we are
+  const src: Record<string, any> = {};
+  const fromName = guessFromFileName(name);
+  src.title = book.title === fromName.title ? 'filename' : 'file';
+  if (book.authors.length) src.authors = book.unverified?.includes('authors') ? 'filename' : folderAuthor ? 'folder' : 'file';
+  if (book.countries.length) src.countries = 'folder';
+  if (book.genres.length) src.genres = folderGenre ? 'folder' : 'file';
+  if (book.language) src.language = 'file';
+  if (book.year) src.year = 'file';
+  if (book.publisher) src.publisher = 'file';
+  book.metaSource = src;
 
   await saveFile(hash, file);
   if (parsed.cover) await saveCover(id, parsed.cover);

@@ -4,18 +4,25 @@ import { feature } from 'topojson-client';
 import world from 'world-atlas/countries-110m.json';
 import { Minus, Plus, RotateCcw, Search } from 'lucide-react';
 import { useStore, useT, useLang, useBooks } from '../store';
-import { countries, countryById, regions, periods, periodOf } from '../lib/world';
+import { countries, countryById, regions, periods, periodOf, continents, type Continent } from '../lib/world';
 import { isoToLib } from '../lib/mapdata';
 import { genreLabel } from '../lib/genres';
 import { PageTitle, SectionHeader } from '../components/ui';
 import { fmtNum } from '../i18n';
 
 const W = 960, H = 500;
+/** Bounds of a country's largest piece, so overseas territories (e.g. French Guiana) don't stretch a zoom. */
+function mainBounds(f: any, path: any): [[number, number], [number, number]] {
+  if (f.geometry?.type !== 'MultiPolygon') return path.bounds(f);
+  let best: any = null, area = -1;
+  for (const coords of f.geometry.coordinates) { const g = { type: 'Polygon', coordinates: coords }; const a = path.area(g); if (a > area) { area = a; best = g; } }
+  return path.bounds(best);
+}
 const shapes = (() => {
   const fc: any = feature(world as any, (world as any).objects.countries);
   const proj = geoNaturalEarth1().fitExtent([[4, 4], [W - 4, H - 4]], { type: 'Sphere' } as any);
   const path = geoPath(proj);
-  return { list: fc.features.map((f: any) => ({ iso: String(f.id ?? ''), name: f.properties?.name as string, d: path(f) || '' })), sphere: path({ type: 'Sphere' } as any) || '' };
+  return { list: fc.features.map((f: any) => ({ iso: String(f.id ?? ''), name: f.properties?.name as string, d: path(f) || '', b: mainBounds(f, path) })), sphere: path({ type: 'Sphere' } as any) || '' };
 })();
 
 export default function WorldMapPage() {
@@ -26,13 +33,18 @@ export default function WorldMapPage() {
   const [genre, setGenre] = useState('');
   const [period, setPeriod] = useState('');
   const [region, setRegion] = useState(() => useStore.getState().route.id || '');
+  const [continent, setContinent] = useState<Continent | ''>(() => (regions.find((r) => r.id === useStore.getState().route.id)?.continent) || '');
+  const [langF, setLangF] = useState('');
   const [q, setQ] = useState('');
   const [hover, setHover] = useState<{ iso: string; name: string; x: number; y: number } | null>(null);
   const [view, setView] = useState({ k: 1, x: 0, y: 0 });
   const drag = useRef<{ x: number; y: number; vx: number; vy: number; moved: boolean } | null>(null);
   const box = useRef<HTMLDivElement>(null);
 
-  const books = useMemo(() => all.filter((b) => !b.archived && (!genre || b.genres.includes(genre)) && (!period || periodOf(b.year) === period)), [all, genre, period]);
+  const bookLang = (b: { originalLanguage?: string; language?: string }) => b.originalLanguage || b.language || '';
+  const books = useMemo(() => all.filter((b) => !b.archived && (!genre || b.genres.includes(genre)) && (!period || periodOf(b.year) === period) && (!langF || bookLang(b) === langF)), [all, genre, period, langF]);
+  const usedLangs = useMemo(() => [...new Set(all.map(bookLang).filter(Boolean))], [all]);
+  const langLabel = (l: string) => { if (l === 'ar') return t('lang.ar'); if (l === 'en') return t('lang.en'); try { return new Intl.DisplayNames([lang], { type: 'language' }).of(l) || l; } catch { return l; } };
   const per = useMemo(() => {
     const m = new Map<string, { books: number; authors: Set<string> }>();
     for (const b of books) for (const c of b.countries) {
@@ -43,7 +55,22 @@ export default function WorldMapPage() {
   }, [books]);
   const max = Math.max(1, ...[...per.values()].map((v) => v.books));
   const usedGenres = useMemo(() => [...new Set(all.flatMap((b) => b.genres))], [all]);
-  const inRegion = (lib?: string) => !region || (!!lib && !!countryById(lib)?.regions.includes(region as any));
+  const inRegion = (lib?: string) => {
+    if (!region && !continent) return true;
+    const co = lib ? countryById(lib) : undefined; if (!co) return false;
+    if (region) return co.regions.includes(region as any);
+    return co.regions.some((r) => regions.find((x) => x.id === r)?.continent === continent);
+  };
+  // zoom the map onto a continent or region
+  const focus = (match: (lib: string) => boolean) => {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const f of shapes.list as any[]) { const lib = isoToLib[f.iso]; if (!lib || !match(lib) || (f.iso === '643' && region !== 'russia-eurasia') || f.iso === '304') continue; /* Russia spans two continents: zoom on it only when asked */ const [[a, b], [c2, d]] = f.b; x0 = Math.min(x0, a); y0 = Math.min(y0, b); x1 = Math.max(x1, c2); y1 = Math.max(y1, d); }
+    if (!isFinite(x0)) { setView({ k: 1, x: 0, y: 0 }); return; }
+    const k = Math.max(1, Math.min(6, 0.85 * Math.min(W / (x1 - x0), H / (y1 - y0))));
+    setView({ k, x: -((x0 + x1) / 2 - W / 2) * k, y: -((y0 + y1) / 2 - H / 2) * k });
+  };
+  const pickContinent = (c: Continent | '') => { setContinent(c); setRegion(''); if (!c) setView({ k: 1, x: 0, y: 0 }); else focus((lib) => !!countryById(lib)?.regions.some((r) => regions.find((x) => x.id === r)?.continent === c)); };
+  const pickRegion = (r: string) => { setRegion(r); if (r) focus((lib) => !!countryById(lib)?.regions.includes(r as any)); else if (continent) pickContinent(continent); else setView({ k: 1, x: 0, y: 0 }); };
 
   const fill = (iso: string) => {
     const lib = isoToLib[iso];
@@ -64,10 +91,18 @@ export default function WorldMapPage() {
   return (
     <div>
       <PageTitle title={t('map.title')} sub={t('map.sub')} />
+      <div className="mb-3 flex flex-wrap gap-2" role="tablist" aria-label={t('map.continent')}>
+        {[{ id: '' as const, en: t('map.world'), ar: t('map.world') }, ...continents].map((c) => (
+          <button key={c.id || 'all'} type="button" onClick={() => pickContinent(c.id)} className={`min-h-[36px] rounded-full px-4 text-sm ${continent === c.id ? 'bg-forest text-ivory' : 'border border-line bg-card hover:border-forest/40'}`}>{c[lang]}</button>
+        ))}
+      </div>
       <div className="mb-4 flex flex-wrap gap-2">
-        <select className="field !w-auto !rounded-full !py-1 text-sm" value={region} onChange={(e) => setRegion(e.target.value)} aria-label={t('f.region')}>
-          <option value="">{t('map.allRegions')}</option>{regions.map((r) => <option key={r.id} value={r.id}>{r[lang]}</option>)}
+        <select className="field !w-auto !rounded-full !py-1 text-sm" value={region} onChange={(e) => pickRegion(e.target.value)} aria-label={t('f.region')}>
+          <option value="">{t('map.allRegions')}</option>{regions.filter((r) => !continent || r.continent === continent).map((r) => <option key={r.id} value={r.id}>{r[lang]}</option>)}
         </select>
+        {usedLangs.length > 1 && <select className="field !w-auto !rounded-full !py-1 text-sm" value={langF} onChange={(e) => setLangF(e.target.value)} aria-label={t('map.language')}>
+          <option value="">{t('map.allLangs')}</option>{usedLangs.map((l) => <option key={l} value={l}>{langLabel(l)}</option>)}
+        </select>}
         <select className="field !w-auto !rounded-full !py-1 text-sm" value={genre} onChange={(e) => setGenre(e.target.value)} aria-label={t('f.genre')}>
           <option value="">{t('map.allGenres')}</option>{usedGenres.map((g) => <option key={g} value={g}>{genreLabel(g, lang)}</option>)}
         </select>
@@ -117,7 +152,7 @@ export default function WorldMapPage() {
         <div className="absolute bottom-3 end-3 flex flex-col gap-1">
           <button type="button" aria-label={t('map.zoomIn')} onClick={() => zoom(1.5)} className="flex h-9 w-9 items-center justify-center rounded-full border border-line bg-card shadow-sm"><Plus size={16} /></button>
           <button type="button" aria-label={t('map.zoomOut')} onClick={() => zoom(1 / 1.5)} className="flex h-9 w-9 items-center justify-center rounded-full border border-line bg-card shadow-sm"><Minus size={16} /></button>
-          <button type="button" aria-label={t('map.reset')} onClick={() => setView({ k: 1, x: 0, y: 0 })} className="flex h-9 w-9 items-center justify-center rounded-full border border-line bg-card shadow-sm"><RotateCcw size={15} /></button>
+          <button type="button" aria-label={t('map.reset')} onClick={() => { setContinent(''); setRegion(''); setView({ k: 1, x: 0, y: 0 }); }} className="flex h-9 w-9 items-center justify-center rounded-full border border-line bg-card shadow-sm"><RotateCcw size={15} /></button>
         </div>
       </div>
       <div className="mb-10 flex flex-wrap items-center gap-4 text-xs text-muted">

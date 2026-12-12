@@ -80,7 +80,7 @@ export const countries: Country[] = [
   c('af-other', 'Africa (other)', 'أفريقيا (أخرى)', 'African Literature', 'الأدب الأفريقي', ['subsaharan-africa'], '🌍', ['african', 'أفريقي', 'الأفريقي']),
   c('fr', 'France', 'فرنسا', 'French Literature', 'الأدب الفرنسي', ['western-europe'], '🇫🇷', ['french', 'فرنسي', 'الفرنسي']),
   c('de', 'Germany', 'ألمانيا', 'German Literature', 'الأدب الألماني', ['western-europe'], '🇩🇪', ['german', 'ألماني', 'الألماني', 'austrian', 'نمساوي']),
-  c('gb', 'Britain & Ireland', 'بريطانيا وأيرلندا', 'British Literature', 'الأدب البريطاني', ['western-europe'], '🇬🇧', ['british', 'english literature', 'irish', 'scottish', 'بريطاني', 'إنجليزي', 'الإنجليزي', 'أيرلندي']),
+  c('gb', 'United Kingdom', 'المملكة المتحدة', 'British Literature', 'الأدب البريطاني', ['western-europe'], '🇬🇧', ['british', 'english literature', 'scottish', 'بريطاني', 'إنجليزي', 'الإنجليزي']),
   c('it', 'Italy', 'إيطاليا', 'Italian Literature', 'الأدب الإيطالي', ['southern-europe'], '🇮🇹', ['italian', 'إيطالي']),
   c('es', 'Spain', 'إسبانيا', 'Spanish Literature', 'الأدب الإسباني', ['southern-europe'], '🇪🇸', ['spanish', 'إسباني', 'الإسباني']),
   c('pt', 'Portugal', 'البرتغال', 'Portuguese Literature', 'الأدب البرتغالي', ['southern-europe'], '🇵🇹', ['portuguese', 'برتغالي']),
@@ -95,6 +95,16 @@ export const countries: Country[] = [
   c('br', 'Brazil', 'البرازيل', 'Brazilian Literature', 'الأدب البرازيلي', ['latin-america'], '🇧🇷', ['brazilian', 'برازيلي']),
   c('cl', 'Chile & Peru', 'تشيلي والبيرو', 'Andean Literature', 'أدب تشيلي والبيرو', ['latin-america'], '🇨🇱', ['chilean', 'peruvian', 'تشيلي', 'بيرو']),
   c('au', 'Australia & NZ', 'أستراليا ونيوزيلندا', 'Australian & NZ Literature', 'أدب أستراليا ونيوزيلندا', ['oceania'], '🇦🇺', ['australian', 'new zealand', 'أسترالي']),
+  c('ie', 'Ireland', 'أيرلندا', 'Irish Literature', 'الأدب الأيرلندي', ['western-europe'], '🇮🇪', ['irish', 'أيرلندي', 'الأيرلندي', 'ايرلندي']),
+  c('nl', 'Netherlands & Flanders', 'هولندا والفلاندرز', 'Dutch Literature', 'الأدب الهولندي', ['western-europe'], '🇳🇱', ['dutch', 'flemish', 'هولندي', 'الهولندي', 'فلمنكي']),
+  c('baltic', 'Baltic States', 'دول البلطيق', 'Baltic Literature', 'أدب البلطيق', ['northern-europe'], '🏰', ['estonian', 'latvian', 'lithuanian', 'إستوني', 'لاتفي', 'ليتواني']),
+  c('by', 'Belarus', 'بيلاروسيا', 'Belarusian Literature', 'الأدب البيلاروسي', ['eastern-europe'], '🇧🇾', ['belarusian', 'بيلاروسي']),
+  c('cau', 'Caucasus', 'القوقاز', 'Caucasian Literature', 'أدب القوقاز', ['russia-eurasia'], '🏔️', ['georgian', 'armenian', 'azerbaijani', 'جورجي', 'أرمني', 'أذربيجاني', 'قوقاز']),
+  c('th', 'Thailand', 'تايلاند', 'Thai Literature', 'الأدب التايلاندي', ['southeast-asia'], '🇹🇭', ['thai', 'تايلاندي']),
+  c('my', 'Malaysia & Singapore', 'ماليزيا وسنغافورة', 'Malaysian Literature', 'أدب ماليزيا', ['southeast-asia'], '🇲🇾', ['malaysian', 'singaporean', 'ماليزي', 'سنغافوري']),
+  c('bd', 'Bangladesh', 'بنغلاديش', 'Bangladeshi Literature', 'أدب بنغلاديش', ['south-asia'], '🇧🇩', ['bangladeshi', 'بنغلاديشي']),
+  c('lk', 'Sri Lanka & Nepal', 'سريلانكا ونيبال', 'Sri Lankan & Nepali Literature', 'أدب سريلانكا ونيبال', ['south-asia'], '🇱🇰', ['sri lankan', 'nepali', 'سريلانكي', 'نيبالي']),
+  c('mn', 'Mongolia', 'منغوليا', 'Mongolian Literature', 'الأدب المنغولي', ['east-asia'], '🇲🇳', ['mongolian', 'منغولي']),
 ];
 
 export const countryById = (id: string) => countries.find((x) => x.id === id);

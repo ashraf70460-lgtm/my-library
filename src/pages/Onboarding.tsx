@@ -32,7 +32,7 @@ export default function Onboarding() {
       </div>
     </div>,
     <div key="a"><h2 className="mb-6 text-center text-3xl font-semibold">{t('ob.look')}</h2>
-      <div className="grid gap-3 sm:grid-cols-3">{([['light', '#f6f1e7', '#23211e'], ['dark', '#171a17', '#e9e2d2'], ['system', 'linear-gradient(90deg,#f6f1e7 50%,#171a17 50%)', '#7a5a3a']] as const).map(([k, bg, fg]) => (
+      <div className="grid gap-3 sm:grid-cols-3">{([['light', '#f6f1e7', '#23211e'], ['dark', '#101624', '#ece6d8'], ['system', 'linear-gradient(90deg,#f6f1e7 50%,#101624 50%)', '#7a5a3a']] as const).map(([k, bg, fg]) => (
         <button key={k} type="button" onClick={() => s.setSettings({ appTheme: k })} className={`overflow-hidden rounded-2xl border-2 text-center ${s.settings.appTheme === k ? 'border-forest' : 'border-line'}`}>
           <div className="serif flex h-24 items-center justify-center text-2xl" style={{ background: bg, color: fg }}>Aa أ</div>
           <div className="bg-card p-3 text-sm">{t(k === 'light' ? 'set.light' : k === 'dark' ? 'set.dark' : 'set.system')}</div>
