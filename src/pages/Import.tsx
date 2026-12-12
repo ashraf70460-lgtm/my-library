@@ -1,4 +1,5 @@
 import { fmtDate } from '../i18n';
+import { DevicesCard } from '../components/DevicesCard';
 import { useLinked, linkFolder, unlinkFolder, checkForNewBooks, setAuto } from '../lib/linkedFolder';
 import { FolderSync } from 'lucide-react';
 import { getImportHistory, type ImportRecord } from '../lib/safety';
@@ -57,6 +58,7 @@ export default function ImportPage() {
         <p className="relative mt-5 max-w-lg text-xs text-muted">{t('imp.unsupported')}</p>
       </div>
       <LinkedFolderCard />
+      <DevicesCard />
 
       {total > 0 && (
         <Card className="mb-8">

@@ -8,7 +8,7 @@ export const norm = (s: string) =>
 export function matchesQuery(b: Book, q: string) {
   const n = norm(q.trim());
   if (!n) return true;
-  const hay = norm([b.title, b.originalTitle, b.subtitle, ...(b.altTitles || []), ...b.authors, b.translator, b.publisher, ...b.genres, ...b.tags, b.isbn, b.sourceFolder].filter(Boolean).join(' | '));
+  const hay = norm([b.title, b.originalTitle, b.subtitle, ...(b.altTitles || []), ...b.authors, b.translator, b.publisher, ...b.genres, ...b.tags, b.isbn, b.sourceFolder, ...(b.subjects || [])].filter(Boolean).join(' | '));
   return n.split(/\s+/).every((w) => hay.includes(w));
 }
 

@@ -1,5 +1,8 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import type { Book, ReaderPrefs } from '../types';
+import type { Annotation, Book, ReaderPrefs } from '../types';
+import { getPdfjs } from '../lib/pdf';
+import { HL_COLORS } from '../pages/Notes';
+import { useT } from '../store';
 import type { Loc, ReaderApi } from './FlowReader';
 import { pageBlocks, normaliseText, type PageBlock } from '../lib/pdftext';
 import { fontCss } from './Appearance';
@@ -13,9 +16,27 @@ interface Props {
   onLoc: (l: Loc) => void;
   onTapCenter: () => void;
   onActivity: () => void;
+  annotations?: Annotation[];
+  onHighlight?: (h: { page: number; rects: number[][]; text: string; color: Annotation['color']; note?: string }) => void;
+  onOpenMark?: (a: Annotation) => void;
 }
 
-export const PdfReader = forwardRef<ReaderApi, Props>(function PdfReader({ book, doc, prefs, rtl, initialPage, onLoc, onTapCenter, onActivity }, ref) {
+type Rect = number[]; // [x, y, w, h] as fractions of the page
+/** Rotate a rectangle stored for the unrotated page into the page as shown (rotation clockwise). */
+function rotRect([x, y, w, h]: Rect, rot: number): Rect {
+  if (rot === 90) return [1 - y - h, x, h, w];
+  if (rot === 180) return [1 - x - w, 1 - y - h, w, h];
+  if (rot === 270) return [y, 1 - x - w, h, w];
+  return [x, y, w, h];
+}
+const unrotRect = (r: Rect, rot: number) => rotRect(r, (360 - rot) % 360);
+const COLORS: Annotation['color'][] = ['yellow', 'green', 'blue', 'pink', 'orange'];
+
+export const PdfReader = forwardRef<ReaderApi, Props>(function PdfReader({ book, doc, prefs, rtl, initialPage, onLoc, onTapCenter, onActivity, annotations = [], onHighlight, onOpenMark }, ref) {
+  const t = useT();
+  const [sel, setSel] = useState<{ page: number; rects: Rect[]; text: string; x: number; y: number } | null>(null);
+  const [noteDraft, setNoteDraft] = useState<string | null>(null);
+  const marksFor = (p: number) => annotations.filter((a) => a.kind === 'highlight' && a.page === p && a.rects?.length);
   const n = doc.numPages as number;
   const outer = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
@@ -115,8 +136,34 @@ export const PdfReader = forwardRef<ReaderApi, Props>(function PdfReader({ book,
     if (p !== page) report(p);
   };
 
+  // text selection on a page → offer highlight colours and a note
+  const readSelection = () => {
+    const sl = window.getSelection();
+    if (!sl || sl.isCollapsed || !sl.rangeCount) return;
+    const range = sl.getRangeAt(0);
+    const node = range.commonAncestorContainer instanceof Element ? range.commonAncestorContainer : range.commonAncestorContainer.parentElement;
+    const pageEl = node?.closest('.pdf-page') as HTMLElement | null;
+    const text = sl.toString().replace(/\s+/g, ' ').trim();
+    if (!pageEl || !text) return;
+    const box = pageEl.getBoundingClientRect();
+    const rects = Array.from(range.getClientRects()).filter((r) => r.width > 1 && r.height > 1)
+      .map((r) => unrotRect([(r.left - box.left) / box.width, (r.top - box.top) / box.height, r.width / box.width, r.height / box.height], rotate));
+    if (!rects.length) return;
+    const b = range.getBoundingClientRect();
+    setSel({ page: Number(pageEl.dataset.num), rects, text: text.slice(0, 2000), x: b.left + b.width / 2, y: b.top });
+    setNoteDraft(null);
+  };
+  const saveHighlight = (color: Annotation['color'], note?: string) => {
+    if (!sel) return;
+    onHighlight?.({ page: sel.page, rects: sel.rects, text: sel.text, color, note });
+    window.getSelection()?.removeAllRanges();
+    setSel(null); setNoteDraft(null);
+  };
+
   const touch = useRef<{ x: number; y: number } | null>(null);
   const onClick = (e: React.MouseEvent) => {
+    if (sel || !window.getSelection()?.isCollapsed) return; // finishing a text selection, not a tap
+    if ((e.target as HTMLElement).closest('[data-mark]')) return;
     if (!single) { onTapCenter(); return; }
     const box = outer.current!.getBoundingClientRect();
     const x = (e.clientX - box.left) / box.width;
@@ -126,9 +173,10 @@ export const PdfReader = forwardRef<ReaderApi, Props>(function PdfReader({ book,
   };
 
   return (
-    <div ref={outer} className="scroll-thin h-full w-full overflow-auto py-14" onScroll={onScroll} onClick={onClick}
+    <div ref={outer} className="scroll-thin h-full w-full overflow-auto py-14" onScroll={() => { onScroll(); if (sel) setSel(null); }} onClick={onClick}
+      onMouseUp={() => setTimeout(readSelection, 10)} onKeyUp={() => setTimeout(readSelection, 10)}
       onTouchStart={(e) => { touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }; }}
-      onTouchEnd={(e) => { const st = touch.current; touch.current = null; if (!st || !single) return; const dx = e.changedTouches[0].clientX - st.x; if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(e.changedTouches[0].clientY - st.y) * 1.5) go(dx < 0 ? (rtl ? page - step : page + step) : (rtl ? page + step : page - step)); }}>
+      onTouchEnd={(e) => { setTimeout(readSelection, 300); const st = touch.current; touch.current = null; if (!st || !single || !window.getSelection()?.isCollapsed) return; const dx = e.changedTouches[0].clientX - st.x; if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(e.changedTouches[0].clientY - st.y) * 1.5) go(dx < 0 ? (rtl ? page - step : page + step) : (rtl ? page + step : page - step)); }}>
       {width > 0 && textMode ? (
         <div className="mx-auto" style={{ width: Math.max(200, Math.min(prefs.width, width - prefs.margin * 2)) }}>
           {[...Array(n)].map((_, i) => <PdfTextPage key={i} doc={doc} num={i + 1} prefs={prefs} rtl={rtl} />)}
@@ -136,22 +184,39 @@ export const PdfReader = forwardRef<ReaderApi, Props>(function PdfReader({ book,
       ) : width > 0 && (spread ? (
         (single ? [first(page)] : [...Array(Math.ceil(n / 2))].map((_, i) => i * 2 + 1)).map((p0) => (
           <div key={p0} data-page={p0} className={`mx-auto flex justify-center gap-3 ${rtl ? 'flex-row-reverse' : ''}`} style={{ marginBottom: 16 }}>
-            <PdfPage doc={doc} num={p0} w={pageW} h={pageH} eager={single} rotate={rotate} inRow />
-            {p0 + 1 <= n ? <PdfPage doc={doc} num={p0 + 1} w={pageW} h={pageH} eager={single} rotate={rotate} inRow /> : <div style={{ width: pageW }} />}
+            <PdfPage doc={doc} num={p0} w={pageW} h={pageH} eager={single} rotate={rotate} inRow marks={marksFor(p0)} onMark={onOpenMark} />
+            {p0 + 1 <= n ? <PdfPage doc={doc} num={p0 + 1} w={pageW} h={pageH} eager={single} rotate={rotate} inRow marks={marksFor(p0 + 1)} onMark={onOpenMark} /> : <div style={{ width: pageW }} />}
           </div>
         ))
       ) : single ? (
-        <PdfPage key={page} doc={doc} num={page} w={pageW} h={pageH} eager rotate={rotate} />
+        <PdfPage key={page} doc={doc} num={page} w={pageW} h={pageH} eager rotate={rotate} marks={marksFor(page)} onMark={onOpenMark} />
       ) : (
-        [...Array(n)].map((_, i) => <PdfPage key={i} doc={doc} num={i + 1} w={pageW} h={pageH} rotate={rotate} />)
+        [...Array(n)].map((_, i) => <PdfPage key={i} doc={doc} num={i + 1} w={pageW} h={pageH} rotate={rotate} marks={marksFor(i + 1)} onMark={onOpenMark} />)
       ))}
+      {sel && onHighlight && (
+        <div className="fixed z-50 -translate-x-1/2 -translate-y-full rounded-2xl border p-2 shadow-lg" style={{ left: Math.max(110, Math.min(window.innerWidth - 110, sel.x)), top: Math.max(70, sel.y - 8), background: 'var(--r-bg, #fff)', borderColor: 'var(--r-line, #ddd)' }}
+          onClick={(e) => e.stopPropagation()} onMouseUp={(e) => e.stopPropagation()} onTouchEnd={(e) => e.stopPropagation()}>
+          {noteDraft === null ? (
+            <div className="flex items-center gap-1.5">
+              {COLORS.map((c) => <button key={c} type="button" aria-label={c} onClick={() => saveHighlight(c)} className="h-8 w-8 rounded-full border-2 border-white" style={{ background: HL_COLORS[c!] }} />)}
+              <button type="button" className="ms-1 rounded-full px-3 py-1.5 text-sm" style={{ background: 'var(--r-line, #eee)' }} onClick={() => setNoteDraft('')}>{t('rd.note')}</button>
+            </div>
+          ) : (
+            <div className="w-64">
+              <textarea autoFocus dir="auto" className="field mb-2 !min-h-[70px] text-sm" value={noteDraft} onChange={(e) => setNoteDraft(e.target.value)} placeholder={t('rd.notePlaceholder')} />
+              <div className="flex justify-end gap-2"><button type="button" className="px-2 text-sm opacity-70" onClick={() => setNoteDraft(null)}>{t('cancel')}</button><button type="button" className="rounded-full bg-forest px-3 py-1 text-sm text-ivory" onClick={() => saveHighlight('yellow', noteDraft.trim() || undefined)}>{t('save')}</button></div>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 });
 
-function PdfPage({ doc, num, w, h, eager, rotate = 0, inRow }: { doc: any; num: number; w: number; h: number; eager?: boolean; rotate?: number; inRow?: boolean }) {
+function PdfPage({ doc, num, w, h, eager, rotate = 0, inRow, marks = [], onMark }: { doc: any; num: number; w: number; h: number; eager?: boolean; rotate?: number; inRow?: boolean; marks?: Annotation[]; onMark?: (a: Annotation) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const layer = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(!!eager);
   useEffect(() => {
     if (eager) return;
@@ -176,12 +241,31 @@ function PdfPage({ doc, num, w, h, eager, rotate = 0, inRow }: { doc: any; num: 
       c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
       task = p.render({ canvasContext: c.getContext('2d')!, viewport: vp });
       task.promise.catch(() => {});
+      // selectable text on top of the picture (for highlights and notes)
+      const tl = layer.current;
+      if (tl) {
+        tl.replaceChildren();
+        const cssScale = w / base.width;
+        tl.style.setProperty('--scale-factor', String(cssScale));
+        getPdfjs().then((pdfjs) => {
+          if (cancelled || !pdfjs.TextLayer) return;
+          textTask = new pdfjs.TextLayer({ textContentSource: p.streamTextContent(), container: tl, viewport: p.getViewport({ scale: cssScale, rotation }) });
+          textTask.render().catch(() => {});
+        });
+      }
     });
-    return () => { cancelled = true; task?.cancel?.(); };
+    let textTask: any;
+    return () => { cancelled = true; task?.cancel?.(); textTask?.cancel?.(); };
   }, [visible, w, doc, num, rotate]);
   return (
-    <div ref={ref} data-page={inRow ? undefined : num} className={`pdf-page ${inRow ? '!m-0' : ''}`} style={{ width: w, height: h }}>
+    <div ref={ref} data-page={inRow ? undefined : num} data-num={num} className={`pdf-page ${inRow ? '!m-0' : ''}`} style={{ width: w, height: h }}>
       <canvas ref={canvas} />
+      {marks.map((a) => a.rects!.map((r0, i) => { const [x, y, rw, rh] = rotRect(r0, rotate); return (
+        <button key={a.id + i} type="button" data-mark title={a.note || a.text} onClick={(e) => { e.stopPropagation(); onMark?.(a); }}
+          className="absolute z-[2] rounded-[2px] mix-blend-multiply" style={{ left: `${x * 100}%`, top: `${y * 100}%`, width: `${rw * 100}%`, height: `${rh * 100}%`, background: HL_COLORS[a.color || 'yellow'], opacity: 0.45 }} />
+      ); }))}
+      {marks.filter((a) => a.note).map((a) => { const [x, y] = rotRect(a.rects![0], rotate); return <span key={a.id + 'n'} className="pointer-events-none absolute z-[3] -translate-x-1/2 -translate-y-1/2 text-[13px]" style={{ left: `${x * 100}%`, top: `${y * 100}%` }}>📝</span>; })}
+      <div ref={layer} className="textLayer" />
       <span className="absolute -bottom-5 start-1/2 -translate-x-1/2 text-[11px] opacity-50">{num}</span>
     </div>
   );

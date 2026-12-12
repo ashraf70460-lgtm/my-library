@@ -11,6 +11,7 @@ import { pull, startSync } from '../lib/sync';
 import { CloudCard } from '../components/CloudCard';
 import { InstallCard } from '../components/Install';
 import { SafetyCard } from '../components/SafetyCard';
+import { DevicesCard } from '../components/DevicesCard';
 
 function Section({ title, icon, children }: { title: string; icon?: React.ReactNode; children: React.ReactNode }) {
   return <Card className="mb-6"><h2 className="mb-4 flex items-center gap-2 text-lg font-semibold">{icon}{title}</h2>{children}</Card>;
@@ -35,6 +36,7 @@ export default function SettingsPage() {
     <div className="max-w-3xl">
       <PageTitle title={t('set.title')} />
       <SafetyCard />
+      <DevicesCard />
       <CloudCard />
       <InstallCard />
       <Section title={t('set.language')}>

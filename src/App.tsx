@@ -1,7 +1,7 @@
 import { useEffect, useState, lazy, Suspense } from 'react';
 import {
   Home, Library, BookOpen, Feather, Globe2, Shapes, Layers, NotebookPen, Highlighter, BarChart3, Compass, Download, Settings as SettingsIcon,
-  Search as SearchIcon, MoreHorizontal, Languages, ArrowLeft, ArrowRight, Bell, X, Moon, Sun, Pin, Heart, Flag, Map as MapIcon,
+  Search as SearchIcon, MoreHorizontal, Languages, ArrowLeft, ArrowRight, Bell, X, Moon, Sun, Pin, Heart, Flag, Map as MapIcon, RefreshCw,
 } from 'lucide-react';
 import { useStore, useT, useLang, useCollections, useSessions } from './store';
 import { Logo, Toasts, IconButton } from './components/ui';
@@ -14,6 +14,8 @@ import { installErrorLog, autoSnapshot } from './lib/safety';
 import { BackupBadge } from './components/SafetyCard';
 import { startLinkedFolder } from './lib/linkedFolder';
 import { consumeShared } from './lib/shareTarget';
+import { useDevices, syncNow } from './lib/devices';
+import { cloudConfig } from './lib/cloud';
 import { requestPersist } from './lib/storage';
 installErrorLog();
 import { byDay, dayKey } from './lib/stats';
@@ -204,6 +206,7 @@ export default function App() {
           <div className="ms-auto flex items-center gap-1">
             <InstallIcon />
             <IconButton className="sm:hidden" label={t('nav.search')} onClick={() => s.navigate({ name: 'search' })}><SearchIcon size={20} /></IconButton>
+            <HeaderSync />
             <IconButton label={t('set.theme')} onClick={toggleTheme}>{document.documentElement.classList.contains('dark') ? <Sun size={19} /> : <Moon size={19} />}</IconButton>
             <button type="button" onClick={() => s.setSettings({ lang: lang === 'ar' ? 'en' : 'ar' })} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-line px-3 text-sm hover:bg-paper" aria-label={t('set.language')}>
               <Languages size={16} />{lang === 'ar' ? 'English' : 'العربية'}
@@ -267,6 +270,24 @@ export default function App() {
       {s.readerBookId && <Suspense fallback={<div className="fixed inset-0 z-[70] flex items-center justify-center bg-ivory">{t('loading')}</div>}><Reader key={s.readerBookId} bookId={s.readerBookId} /></Suspense>}
       <Toasts />
     </div>
+  );
+}
+
+function HeaderSync() {
+  const t = useT();
+  const syncing = useDevices((d) => d.syncing);
+  if (!cloudConfig().key) return null;
+  return (
+    <IconButton label={t('dev.sync')} onClick={async () => {
+      const r = await syncNow();
+      const st = useStore.getState();
+      if (r.error) { st.toast(r.error === 'unauthorized' ? t('dev.errKey') : r.error === 'offline' ? t('dev.errOffline') : t('dev.errOther')); return; }
+      const diff = r.rows.reduce((n, x) => n + x.missingHere.length + x.missingThere.length, 0);
+      if (diff) { st.toast(t('dev.toastDiff', { n: diff })); st.navigate({ name: 'settings' }); }
+      else st.toast(r.rows.length ? t('dev.matched') : t('dev.toastSynced'));
+    }}>
+      <RefreshCw size={19} className={syncing ? 'animate-spin' : ''} />
+    </IconButton>
   );
 }
 

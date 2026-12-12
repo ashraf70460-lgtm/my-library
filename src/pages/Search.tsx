@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Search as SearchIcon, BookOpen, Feather, Flag, Shapes, Globe2 } from 'lucide-react';
 import { useStore, useT, useLang, useBooks, useAnnotations, useJournal } from '../store';
 import { matchesQuery, norm } from '../lib/filter';
@@ -17,6 +17,13 @@ export default function SearchPage({ initial }: { initial?: string }) {
   const s = useStore();
   const [q, setQ] = useState(initial || '');
   const [sugOpen, setSugOpen] = useState(false);
+  const [history, setHistory] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem('ml-search-history') || '[]'); } catch { return []; } });
+  const remember = (term: string) => {
+    const v = term.trim(); if (v.length < 2) return;
+    const next = [v, ...history.filter((h) => h.toLowerCase() !== v.toLowerCase())].slice(0, 12);
+    setHistory(next); try { localStorage.setItem('ml-search-history', JSON.stringify(next)); } catch { /* */ }
+  };
+  useEffect(() => { if (q.trim().length < 2) return; const id = setTimeout(() => remember(q), 2500); return () => clearTimeout(id); }, [q]);
   const [hi, setHi] = useState(0);
   const books = useBooks();
   const ann = useAnnotations();
@@ -63,14 +70,14 @@ export default function SearchPage({ initial }: { initial?: string }) {
             if (!sugOpen || !sugs.length) return;
             if (e.key === 'ArrowDown') { e.preventDefault(); setHi((hi + 1) % sugs.length); }
             else if (e.key === 'ArrowUp') { e.preventDefault(); setHi((hi - 1 + sugs.length) % sugs.length); }
-            else if (e.key === 'Enter') { e.preventDefault(); sugs[hi]?.go(); }
+            else if (e.key === 'Enter') { e.preventDefault(); remember(q); sugs[hi]?.go(); }
             else if (e.key === 'Escape') setSugOpen(false);
           }} />
         {sugOpen && sugs.length > 0 && (
           <ul id="search-sugs" role="listbox" className="absolute inset-x-0 top-full z-30 mt-2 overflow-hidden rounded-2xl border border-line bg-card py-1 shadow-lg">
             {sugs.map((x, i) => (
               <li key={x.key} role="option" aria-selected={i === hi}>
-                <button type="button" onMouseDown={(e) => e.preventDefault()} onMouseEnter={() => setHi(i)} onClick={x.go} className={`flex w-full items-center gap-3 px-4 py-2 text-start ${i === hi ? 'bg-paper' : ''}`}>
+                <button type="button" onMouseDown={(e) => e.preventDefault()} onMouseEnter={() => setHi(i)} onClick={() => { remember(q); x.go(); }} className={`flex w-full items-center gap-3 px-4 py-2 text-start ${i === hi ? 'bg-paper' : ''}`}>
                   <span className="text-muted">{x.icon}</span><span className="min-w-0 flex-1 truncate" dir="auto">{x.label}</span>{x.sub && <span className="truncate text-xs text-muted" dir="auto">{x.sub}</span>}
                 </button>
               </li>
@@ -78,6 +85,13 @@ export default function SearchPage({ initial }: { initial?: string }) {
           </ul>
         )}
       </div>
+      {!r && history.length > 0 && (
+        <div className="mb-6 flex flex-wrap items-center gap-2">
+          <span className="text-sm text-muted">{t('search.recent')}</span>
+          {history.map((h) => <Chip key={h} onClick={() => setQ(h)}><span dir="auto">{h}</span></Chip>)}
+          <button type="button" className="text-xs text-muted hover:text-ink" onClick={() => { setHistory([]); try { localStorage.removeItem('ml-search-history'); } catch { /* */ } }}>{t('search.clearRecent')}</button>
+        </div>
+      )}
       {!r && <BookBrowser books={books} />}
       {none && <p className="text-muted">{t('search.none')}</p>}
       {r && r.authors.length > 0 && (

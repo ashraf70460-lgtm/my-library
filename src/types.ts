@@ -79,6 +79,7 @@ export interface Annotation extends Base {
   note?: string;
   createdAt: number;
   favoriteQuote?: boolean;
+  rects?: number[][]; // PDF page highlights: [x, y, w, h] fractions of the unrotated page
 }
 
 export interface Session extends Base {

@@ -96,6 +96,20 @@ async function handler(request: Request): Promise<Response> {
         return new Response(r.stream as ReadableStream, { headers: { 'Content-Type': 'application/octet-stream', 'X-Blob-Size': String(r.blob.size), 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' } });
       }
 
+      case 'devices': {
+        // each device publishes which book files it holds, so devices can be compared
+        if (request.method === 'POST') {
+          const d = (await request.json()) as { id?: string; name?: string; hashes?: string[] };
+          if (!d?.id || !/^[a-z0-9]{4,40}$/i.test(d.id) || !Array.isArray(d.hashes)) return json({ error: 'bad device' }, 400);
+          const rec = { id: d.id, name: String(d.name || 'Device').slice(0, 60), at: Date.now(), hashes: d.hashes.filter((h) => typeof h === 'string' && /^[a-zA-Z0-9]{6,80}$/.test(h)).slice(0, 50000) };
+          await put(`${ROOT}/devices/${d.id}.json`, JSON.stringify(rec), { access: 'private', addRandomSuffix: false, allowOverwrite: true, contentType: 'application/json' });
+          return json({ ok: true });
+        }
+        const page = await list({ prefix: `${ROOT}/devices/`, limit: 50 });
+        const devices = (await Promise.all(page.blobs.map((b) => readJson(b.pathname).catch(() => null)))).filter(Boolean);
+        return json({ devices });
+      }
+
       case 'usage': {
         let size = 0, count = 0, cursor: string | undefined;
         do {

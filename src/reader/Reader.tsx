@@ -192,7 +192,9 @@ export default function Reader({ bookId }: { bookId: string }) {
         ) : !content && !pdf ? (
           <div className="flex h-full items-center justify-center gap-2" style={{ color: 'var(--r-muted)' }}><Loader2 className="animate-spin" size={20} />{dl != null ? `${t('cloud.downloading')} ${Math.round(dl * 100)}%` : t('loading')}</div>
         ) : pdf ? (
-          <PdfReader ref={api as any} book={book} doc={pdf} prefs={prefs} rtl={rtl} initialPage={jump?.page ?? book.position?.page ?? 1} onLoc={onLoc} onTapCenter={() => setChrome((c) => !c)} onActivity={activity} />
+          <PdfReader ref={api as any} book={book} doc={pdf} prefs={prefs} rtl={rtl} initialPage={jump?.page ?? book.position?.page ?? 1} onLoc={onLoc} onTapCenter={() => setChrome((c) => !c)} onActivity={activity}
+            annotations={bookAnn} onOpenMark={() => setPanel('marks')}
+            onHighlight={(h) => s.upsert('annotations', { id: uid('h'), updatedAt: Date.now(), bookId, kind: 'highlight', target: 'passage', page: h.page, chapterLabel: `${t('page')} ${h.page}`, rects: h.rects, text: h.text, color: h.color, note: h.note, createdAt: Date.now() })} />
         ) : (
           <FlowReader ref={api} book={book} chapters={content!.chapters} prefs={prefs} rtl={rtl} initial={jump && (jump.chapter != null) ? { chapter: jump.chapter, ratio: jump.ratio, start: jump.start } : null} annotations={bookAnn} onLoc={onLoc} onTapCenter={() => setChrome((c) => !c)} onActivity={activity} />
         )}
