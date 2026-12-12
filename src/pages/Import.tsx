@@ -1,3 +1,5 @@
+import { fmtDate } from '../i18n';
+import { getImportHistory, type ImportRecord } from '../lib/safety';
 import { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, AlertCircle, Copy as CopyIcon, FileUp, FolderOpen, Link2, Loader2, Send, XCircle, RefreshCw, Download, HardDrive } from 'lucide-react';
 import { useStore, useT, useLang, useBooks } from '../store';
@@ -98,6 +100,7 @@ export default function ImportPage() {
         </div>
       </div>
       <Telegram />
+      <ImportHistory />
     </div>
   );
 }
@@ -216,5 +219,28 @@ function Telegram() {
         </Card>
       </div>
     </section>
+  );
+}
+
+function ImportHistory() {
+  const t = useT();
+  const lang = useLang();
+  const running = useImport((x) => x.running);
+  const [list, setList] = useState<ImportRecord[]>([]);
+  useEffect(() => { getImportHistory().then(setList); }, [running]);
+  if (!list.length) return null;
+  return (
+    <Card className="mt-6">
+      <h2 className="mb-3 text-lg font-semibold">{t('ih.title')}</h2>
+      <ul className="divide-y divide-line/70 text-sm">
+        {list.slice(0, 20).map((r) => (
+          <li key={r.at} className="py-2">
+            <div className="flex flex-wrap gap-x-3"><span className="font-medium">{fmtDate(lang, r.at)}</span><span className="text-muted">{t(r.source === 'folder' ? 'ih.folder' : 'ih.files')}</span>
+              <span className="text-forest">{t('ih.added', { n: r.added })}</span>{r.duplicates > 0 && <span className="text-muted">{t('ih.dups', { n: r.duplicates })}</span>}{r.failed > 0 && <span className="text-wine">{t('ih.failed', { n: r.failed })}</span>}</div>
+            {r.titles.length > 0 && <div className="truncate text-xs text-muted" dir="auto">{r.titles.slice(0, 6).join(' · ')}{r.titles.length > 6 ? ' …' : ''}</div>}
+          </li>
+        ))}
+      </ul>
+    </Card>
   );
 }

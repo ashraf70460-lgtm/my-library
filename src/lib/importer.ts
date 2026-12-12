@@ -1,3 +1,4 @@
+import { addImportRecord, logError, autoSnapshot } from './safety';
 import { create } from 'zustand';
 import type { Book, Collection } from '../types';
 import { useStore, uid } from '../store';
@@ -42,8 +43,10 @@ async function run() {
   const known = new Map<string, Book>();
   for (const b of Object.values(useStore.getState().books)) if (!b.deleted) known.set(b.fileHash, b);
   let n = 0;
+  const rec = { at: Date.now(), source: 'files', added: 0, duplicates: 0, failed: 0, titles: [] as string[] };
   while (queue.length) {
     const job = queue.shift()!;
+    if (job.path && job.path !== job.name) rec.source = 'folder';
     setItem(job.key, { status: 'reading' });
     try {
       const hash = await hashBlob(job.file);
@@ -53,19 +56,24 @@ async function run() {
           await saveFile(hash, job.file);
           setItem(job.key, { status: 'relinked', bookId: existing.id });
         } else setItem(job.key, { status: 'duplicate', bookId: existing.id });
+        rec.duplicates++;
         continue;
       }
       const book = await importOne(job.file, job.name, job.path, hash);
       known.set(hash, book);
       setItem(job.key, { status: 'done', bookId: book.id });
+      rec.added++; rec.titles.push(book.title);
       useImport.setState((s) => ({ lastBatch: [book.id, ...s.lastBatch].slice(0, 60) }));
     } catch (e: any) {
       console.warn('import failed', job.name, e);
       setItem(job.key, { status: 'failed', error: String(e?.message || e).slice(0, 140) });
+      rec.failed++; logError(`Import failed: ${job.name} — ${String(e?.message || e).slice(0, 200)}`, 'import');
     }
     if (++n % 3 === 0) await new Promise((r) => setTimeout(r, 0));
   }
+  if (rec.added + rec.duplicates + rec.failed) await addImportRecord(rec).catch(() => {});
   useImport.setState({ running: false });
+  if (rec.added) autoSnapshot(true).catch(() => {});
 }
 
 const splitList = (s: string) => s.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);

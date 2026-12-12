@@ -3,13 +3,14 @@ import { Download, Upload, Copy, ShieldCheck, Trash2, RefreshCw, Bell, Cloud, Gl
 import { useStore, useT, useLang } from '../store';
 import { Button, Card, ConfirmDialog, Field, Modal, PageTitle, Segmented, Toggle } from '../components/ui';
 import { Appearance } from '../reader/Appearance';
-import { exportJson, exportBooksCsv, exportHistoryCsv, exportNotesMd, fullBackupZip, restoreBackup, wipeEverything, getRestorePoint } from '../lib/backup';
+import { exportJson, exportBooksCsv, exportHistoryCsv, exportNotesMd, restoreBackup, wipeEverything, getRestorePoint } from '../lib/backup';
 import { DuplicatesButton } from '../components/Duplicates';
 import { saveFile, isHostedByClaude } from '../lib/claude';
 import { isPersisted, requestPersist } from '../lib/storage';
 import { pull, startSync } from '../lib/sync';
 import { CloudCard } from '../components/CloudCard';
 import { InstallCard } from '../components/Install';
+import { SafetyCard } from '../components/SafetyCard';
 
 function Section({ title, icon, children }: { title: string; icon?: React.ReactNode; children: React.ReactNode }) {
   return <Card className="mb-6"><h2 className="mb-4 flex items-center gap-2 text-lg font-semibold">{icon}{title}</h2>{children}</Card>;
@@ -33,6 +34,7 @@ export default function SettingsPage() {
   return (
     <div className="max-w-3xl">
       <PageTitle title={t('set.title')} />
+      <SafetyCard />
       <CloudCard />
       <InstallCard />
       <Section title={t('set.language')}>
@@ -91,13 +93,12 @@ export default function SettingsPage() {
           <Button size="sm" onClick={() => offer(`my-library-books-${stamp}.csv`, exportBooksCsv(), 'text/csv')}>{t('set.exportCsv')}</Button>
           <Button size="sm" onClick={() => offer(`my-library-notes-${stamp}.md`, exportNotesMd(), 'text/markdown')}>{t('set.exportNotes')}</Button>
           <Button size="sm" onClick={() => offer(`my-library-history-${stamp}.csv`, exportHistoryCsv(), 'text/csv')}>{t('set.exportHistory')}</Button>
-          <Button size="sm" disabled={zipP !== null} onClick={async () => { setZipP(0); try { const z = await fullBackupZip(setZipP); const ok = await saveFile(`my-library-full-${stamp}.zip`, z); if (!ok) setMsg(t('set.copyInstead')); } finally { setZipP(null); } }}>{zipP !== null ? `${Math.round(zipP * 100)}%` : t('set.fullBackup')}</Button>
         </div>
         <div className="mt-5 border-t border-line pt-4">
           <div className="mb-1 font-medium">{t('set.restore')}</div>
           <p className="mb-3 text-sm text-muted">{t('set.restoreHint')}</p>
           <label className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-line px-4 py-2 text-sm hover:bg-paper"><Upload size={16} />{t('set.restore')}
-            <input type="file" accept=".json,.zip" className="sr-only" onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; try { const n = await restoreBackup(f); setMsg(t('set.restarted', { n })); } catch (err: any) { setMsg(String(err?.message || err)); } e.target.value = ''; }} />
+            <input type="file" accept=".json,.zip" multiple className="sr-only" onChange={async (e) => { const fs = [...(e.target.files || [])]; if (!fs.length) return; let n = 0; try { for (const f of fs) n += await restoreBackup(f); setMsg(t('set.restarted', { n })); } catch (err: any) { setMsg(String(err?.message || err)); } e.target.value = ''; }} />
           </label>
         </div>
         <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-line pt-4">

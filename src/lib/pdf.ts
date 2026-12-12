@@ -37,3 +37,23 @@ export function pdfDocOptions(data: Uint8Array) {
     useSystemFonts: true,
   };
 }
+
+/**
+ * Open a PDF from a Blob. Small files are read at once; large ones are read in pieces on demand
+ * (only the pages being shown), so a 400 MB book does not have to fit in the tablet's memory.
+ */
+export async function openPdf(file: Blob): Promise<any> {
+  const pdfjs = await getPdfjs();
+  if (file.size < 24 * 1024 * 1024) {
+    return pdfjs.getDocument(pdfDocOptions(new Uint8Array(await file.arrayBuffer()))).promise;
+  }
+  const first = new Uint8Array(await file.slice(0, 256 * 1024).arrayBuffer());
+  const transport = new pdfjs.PDFDataRangeTransport(file.size, first);
+  transport.requestDataRange = (begin: number, end: number) => {
+    file.slice(begin, end).arrayBuffer()
+      .then((b) => transport.onDataRange(begin, new Uint8Array(b)))
+      .catch((e) => console.error('PDF range read failed', e));
+  };
+  const { data: _omit, ...opts } = pdfDocOptions(new Uint8Array(0)) as any;
+  return pdfjs.getDocument({ ...opts, range: transport, length: file.size, rangeChunkSize: 512 * 1024, disableAutoFetch: true, disableStream: true }).promise;
+}

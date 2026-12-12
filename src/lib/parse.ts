@@ -3,7 +3,7 @@ import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 import type { Book, BookFormat, TocItem } from '../types';
 import { normalizeGenre } from './genres';
-import { getPdfjs, pdfDocOptions } from './pdf';
+import { getPdfjs, openPdf } from './pdf';
 
 export interface Chapter { title: string; html: string; text: string }
 export interface FlowContent { kind: 'flow'; chapters: Chapter[]; toc: TocItem[]; cleanup: () => void }
@@ -31,6 +31,15 @@ export function detectLang(text: string): string | undefined {
 }
 
 export async function hashBlob(blob: Blob): Promise<string> {
+  if (blob.size > 48 * 1024 * 1024) {
+    // Same SHA-256 as below, but read in 8 MB pieces so big books never sit whole in memory.
+    try {
+      const { sha256 } = await import('@noble/hashes/sha2.js');
+      const h = sha256.create();
+      for (let o = 0; o < blob.size; o += 8 * 1024 * 1024) h.update(new Uint8Array(await blob.slice(o, o + 8 * 1024 * 1024).arrayBuffer()));
+      return [...h.digest()].slice(0, 16).map((b) => b.toString(16).padStart(2, '0')).join('');
+    } catch (e) { console.warn('chunked hash failed', e); }
+  }
   const buf = await blob.arrayBuffer();
   try {
     const d = await crypto.subtle.digest('SHA-256', buf);
@@ -418,8 +427,7 @@ async function openFlowFromText(file: Blob, fileName: string, fmt: BookFormat) {
 const junkTitle = (t?: string) => !t || /^(microsoft word|untitled|document|\d+|.*\.(docx?|pdf|indd|qxd))/i.test(t.trim()) || t.trim().length < 2;
 
 async function extractPdf(file: Blob, base: Partial<Book>, guess: { title: string; author?: string }): Promise<ParsedMeta> {
-  const pdfjs = await getPdfjs();
-  const doc = await pdfjs.getDocument(pdfDocOptions(new Uint8Array(await file.arrayBuffer()))).promise;
+  const doc = await openPdf(file);
   try {
     const meta: Partial<Book> = { ...base, pages: doc.numPages };
     try {

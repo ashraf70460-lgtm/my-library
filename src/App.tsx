@@ -10,6 +10,10 @@ import { startSync } from './lib/sync';
 import { startCloud, useCloud } from './lib/cloud';
 import { storageAvailable } from './lib/storage';
 import { ensureRestorePoint } from './lib/backup';
+import { installErrorLog, autoSnapshot } from './lib/safety';
+import { BackupBadge } from './components/SafetyCard';
+import { requestPersist } from './lib/storage';
+installErrorLog();
 import { byDay, dayKey } from './lib/stats';
 import HomePage from './pages/Home';
 import BooksPage from './pages/Books';
@@ -60,7 +64,7 @@ export default function App() {
   const sessions = useSessions();
   const pinned = useCollections().filter((c) => c.pinned);
 
-  useEffect(() => { if (started) return; started = true; s.init().then(() => { ensureRestorePoint().finally(() => { startSync(); startCloud(); }); }); }, []);
+  useEffect(() => { if (started) return; started = true; s.init().then(() => { ensureRestorePoint().finally(() => { startSync(); startCloud(); requestPersist().catch(() => {}); setTimeout(() => autoSnapshot(), 4000); setInterval(() => autoSnapshot(), 30 * 60000); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') autoSnapshot(); }); }); }); }, []);
   useEffect(() => {
     const root = document.documentElement;
     root.lang = lang; root.dir = lang === 'ar' ? 'rtl' : 'ltr';
@@ -181,6 +185,7 @@ export default function App() {
         </nav>
         <div className="px-4"><InstallButton compact /></div>
         <SyncBadge />
+        <div className="mt-1 px-4 pb-2"><BackupBadge /></div>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -251,6 +256,7 @@ export default function App() {
                 ))}
               </div>
               <div className="mt-3"><SyncBadge /></div>
+              <div className="mt-1 px-3"><BackupBadge /></div>
             </div>
           </div>
         )}

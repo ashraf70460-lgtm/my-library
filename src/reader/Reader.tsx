@@ -3,7 +3,7 @@ import { Headphones, ArrowLeft, ArrowRight, Bookmark, BookmarkCheck, ChevronLeft
 import { useStore, useT, useLang, useAnnotations, useSessions, uid } from '../store';
 import { loadFile } from '../lib/storage';
 import { openFlow, type FlowContent, CHARS_PER_PAGE, pdfOutline } from '../lib/parse';
-import { getPdfjs, pdfDocOptions } from '../lib/pdf';
+import { getPdfjs, openPdf } from '../lib/pdf';
 import { FlowReader, type Loc, type ReaderApi } from './FlowReader';
 import { PdfReader, PdfThumbs } from './PdfReader';
 import { Appearance } from './Appearance';
@@ -76,8 +76,7 @@ export default function Reader({ bookId }: { bookId: string }) {
         if (!file && book.cloud && cloudReady()) file = await downloadBook(book);
         if (!file) { setErr(t('rd.fileMissing')); return; }
         if (book.format === 'pdf') {
-          const pdfjs = await getPdfjs();
-          const doc = await pdfjs.getDocument(pdfDocOptions(new Uint8Array(await file.arrayBuffer()))).promise;
+          const doc = await openPdf(file);
           if (!alive) { doc.destroy(); return; }
           setPdf(doc);
           cleanup = () => doc.destroy();
