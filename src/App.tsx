@@ -163,17 +163,17 @@ export default function App() {
     <div className="flex h-full">
       {/* Sidebar */}
       <aside className="hidden w-[248px] shrink-0 flex-col border-e border-line bg-paper/60 lg:flex">
-        <button type="button" onClick={() => s.navigate({ name: 'home' })} className="flex items-center gap-3 px-5 pb-4 pt-5 text-start">
+        <button type="button" onClick={() => s.navigate({ name: 'home' })} className="flex items-center gap-3 px-5 pb-4 pt-5 text-start [@media(max-height:860px)]:pb-2 [@media(max-height:860px)]:pt-3">
           <Logo />
           <span><span className="serif block text-xl font-semibold leading-none">{t('brand')}</span><span className="text-xs text-muted">{t('tagline')}</span></span>
         </button>
         <nav className="scroll-thin flex-1 overflow-y-auto px-3 pb-4" aria-label={t('nav.sections')}>
           {NAV_GROUPS.map((g, gi) => (
-            <div key={g.id} className={gi ? 'mt-3' : ''}>
+            <div key={g.id} className={gi ? 'mt-3 [@media(max-height:860px)]:mt-1.5' : ''}>
               <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wide text-muted">{t('navg.' + g.id)}</div>
               {g.items.map((name) => { const Icon = NAV.find((x) => x.name === name)!.icon; return (
                 <button key={name} type="button" onClick={() => s.navigate({ name })} aria-current={active === name ? 'page' : undefined}
-                  className={`mb-0.5 flex min-h-[36px] w-full items-center gap-3 rounded-lg px-3 text-start text-[15px] transition-colors ${active === name ? 'bg-forest text-ivory' : 'hover:bg-line/60'}`}>
+                  className={`mb-0.5 flex min-h-[36px] w-full items-center gap-3 rounded-lg px-3 text-start text-[15px] transition-colors [@media(max-height:860px)]:min-h-[30px] [@media(max-height:860px)]:text-[14px] ${active === name ? 'bg-forest text-ivory' : 'hover:bg-line/60'}`}>
                   <Icon size={18} strokeWidth={1.8} />{t('nav.' + name)}
                 </button>
               ); })}

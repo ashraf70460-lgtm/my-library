@@ -86,6 +86,8 @@ export async function pullCloud() {
     await pullCovers();
     await flushCloud();
     useCloud.setState({ status: 'on', lastSync: Date.now() });
+    // two devices may have added the same book file separately: join those entries (nothing is deleted)
+    import('./devices').then((m) => m.mergeSameFileRecords()).then((n) => { if (n) flushCloud(); }).catch(() => {});
   } catch (e: any) {
     applying = false;
     useCloud.setState({ status: 'error', error: String(e?.message || e) });

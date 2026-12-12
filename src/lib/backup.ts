@@ -75,7 +75,7 @@ export async function fullBackupZip(onProgress?: (p: number) => void): Promise<B
   return zip.generateAsync({ type: 'blob', compression: 'STORE' });
 }
 
-export async function restoreBackup(file: File): Promise<number> {
+export async function restoreBackup(file: File, onProgress?: (done: number, total: number) => void): Promise<number> {
   let data: any;
   let zip: JSZip | null = null;
   if (/\.zip$/i.test(file.name)) {
@@ -94,13 +94,19 @@ export async function restoreBackup(file: File): Promise<number> {
     n += newer.length;
   }
   if (zip) {
-    for (const name of Object.keys(zip.files)) {
-      if (name.startsWith('files/') && !zip.files[name].dir) await storeFile(name.slice(6), await zip.file(name)!.async('blob'));
-      if (name.startsWith('covers/')) await saveCover(name.slice(7).replace(/\.txt$/, ''), await zip.file(name)!.async('string'));
+    const names = Object.keys(zip.files);
+    let i = 0;
+    for (const name of names) {
+      onProgress?.(++i, names.length);
+      const entry = zip.files[name];
+      if (entry.dir) continue; // folder entries such as "files/" and "covers/" hold nothing
+      if (name.startsWith('files/')) await storeFile(name.slice(6), await entry.async('blob'));
+      else if (name.startsWith('covers/')) await saveCover(name.slice(7).replace(/\.txt$/, ''), await entry.async('string'));
     }
   }
   if (data.settings) useStore.getState().setSettings({ ...data.settings, telegram: s.settings.telegram, onboarded: true });
   pull().catch(() => {});
+  import('./devices').then((m) => m.mergeSameFileRecords()).catch(() => {});
   return n;
 }
 

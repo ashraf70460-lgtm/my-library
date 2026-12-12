@@ -100,7 +100,7 @@ export default function SettingsPage() {
           <div className="mb-1 font-medium">{t('set.restore')}</div>
           <p className="mb-3 text-sm text-muted">{t('set.restoreHint')}</p>
           <label className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-line px-4 py-2 text-sm hover:bg-paper"><Upload size={16} />{t('set.restore')}
-            <input type="file" accept=".json,.zip" multiple className="sr-only" onChange={async (e) => { const fs = [...(e.target.files || [])]; if (!fs.length) return; let n = 0; try { for (const f of fs) n += await restoreBackup(f); setMsg(t('set.restarted', { n })); } catch (err: any) { setMsg(String(err?.message || err)); } e.target.value = ''; }} />
+            <input type="file" accept=".json,.zip" multiple className="sr-only" onChange={async (e) => { const fs = [...(e.target.files || [])]; if (!fs.length) return; let n = 0; try { for (let i = 0; i < fs.length; i++) n += await restoreBackup(fs[i], (d, tot) => setMsg(t('set.restoring', { p: Math.round((d / tot) * 100), part: i + 1, parts: fs.length }))); setMsg(t('set.restarted', { n })); } catch (err: any) { setMsg(String(err?.message || err)); } e.target.value = ''; }} />
           </label>
         </div>
         <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-line pt-4">
