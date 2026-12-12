@@ -7,7 +7,8 @@ const STATE = `${ROOT}/state.json`;
 const KINDS = ['books', 'annotations', 'sessions', 'journal', 'collections', 'authors', 'challenges', 'wishlist'];
 
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store' } });
-const clean = (s: string | null | undefined) => (s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const digit = (c: string) => { const a = '٠١٢٣٤٥٦٧٨٩'.indexOf(c); if (a >= 0) return String(a); const f = '۰۱۲۳۴۵۶۷۸۹'.indexOf(c); return f >= 0 ? String(f) : c; };
+const clean = (s: string | null | undefined) => [...(s || '')].map(digit).join('').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 function authorized(key: string | null | undefined) {
   const expected = clean(process.env.LIBRARY_PASSCODE);

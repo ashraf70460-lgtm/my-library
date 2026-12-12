@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Cloud, CloudOff, RefreshCw, Upload, Loader2, KeyRound, LogOut } from 'lucide-react';
 import { useT, useLang, useBooks } from '../store';
-import { useCloud, cloudConfig, connectCloud, disconnectCloud, pullCloud, setAutoUpload, cloudUsage, uploadAllReading, cloudSupported, CLOUD_LIMIT } from '../lib/cloud';
+import { useCloud, cloudConfig, connectCloud, disconnectCloud, pullCloud, setAutoUpload, cloudUsage, uploadAllReading, cloudSupported, CLOUD_LIMIT, normalizePasscode } from '../lib/cloud';
 import { Button, Card, Field, ProgressBar, Segmented } from './ui';
 import { fmtDate } from '../i18n';
 
@@ -27,7 +27,8 @@ export function CloudCard() {
       {!connected ? (
         <>
           <Field label={<span className="flex items-center gap-1.5"><KeyRound size={14} />{t('cloud.key')}</span>} hint={t('cloud.keyHint')}>
-            <input className="field tracking-widest" dir="ltr" autoComplete="off" autoCapitalize="characters" placeholder="XXXX-XXXX-XXXX-XXXX" value={key} onChange={(e) => setKey(e.target.value)} />
+            <input className="field tracking-widest" dir="ltr" lang="en" inputMode="text" autoComplete="off" autoCorrect="off" spellCheck={false} autoCapitalize="characters" placeholder="XXXX-XXXX-XXXX-XXXX" value={key} onChange={(e) => setKey(e.target.value)} />
+            {key && normalizePasscode(key) !== key.trim().toUpperCase() && <p className="mt-1 text-xs text-muted" dir="ltr">→ {normalizePasscode(key)}</p>}
           </Field>
           <Button variant="primary" disabled={!key.trim() || busy || c.status === 'connecting'} onClick={async () => { setBusy(true); await connectCloud(key, mode); setBusy(false); }}>
             {c.status === 'connecting' ? <Loader2 size={16} className="animate-spin" /> : <Cloud size={16} />}{t('cloud.connect')}

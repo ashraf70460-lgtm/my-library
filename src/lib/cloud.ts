@@ -37,8 +37,14 @@ async function api(op: string, init: RequestInit = {}, extra = '') {
   return r;
 }
 
+/** Accept the passcode however it was typed: Arabic or Persian digits, lower case, spaces or dashes. */
+export function normalizePasscode(k: string) {
+  const d = (c: string) => { const a = '٠١٢٣٤٥٦٧٨٩'.indexOf(c); if (a >= 0) return String(a); const f = '۰۱۲۳۴۵۶۷۸۹'.indexOf(c); return f >= 0 ? String(f) : c; };
+  const raw = [...k].map(d).join('').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return raw.replace(/(.{4})(?=.)/g, '$1-');
+}
 export async function connectCloud(key: string, autoUpload?: CloudConfig['autoUpload']) {
-  lsSet(cfgKey, { ...cloudConfig(), key: key.trim(), ...(autoUpload ? { autoUpload } : {}) });
+  lsSet(cfgKey, { ...cloudConfig(), key: normalizePasscode(key), ...(autoUpload ? { autoUpload } : {}) });
   return startCloud();
 }
 export function setAutoUpload(v: CloudConfig['autoUpload']) { lsSet(cfgKey, { ...cloudConfig(), autoUpload: v }); }
