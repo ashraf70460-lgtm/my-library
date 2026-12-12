@@ -107,5 +107,32 @@
       "form_factor": "narrow",
       "label": "My Library on a phone or tablet"
     }
-  ]
+  ],
+  "share_target": {
+    "action": "./share-target",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "files": [
+        {
+          "name": "books",
+          "accept": [
+            ".epub",
+            ".pdf",
+            ".docx",
+            ".txt",
+            ".fb2",
+            ".html",
+            ".htm",
+            ".md",
+            "application/pdf",
+            "application/epub+zip",
+            "text/plain"
+          ]
+        }
+      ]
+    }
+  }
 }

@@ -12,6 +12,8 @@ import { storageAvailable } from './lib/storage';
 import { ensureRestorePoint } from './lib/backup';
 import { installErrorLog, autoSnapshot } from './lib/safety';
 import { BackupBadge } from './components/SafetyCard';
+import { startLinkedFolder } from './lib/linkedFolder';
+import { consumeShared } from './lib/shareTarget';
 import { requestPersist } from './lib/storage';
 installErrorLog();
 import { byDay, dayKey } from './lib/stats';
@@ -64,7 +66,7 @@ export default function App() {
   const sessions = useSessions();
   const pinned = useCollections().filter((c) => c.pinned);
 
-  useEffect(() => { if (started) return; started = true; s.init().then(() => { ensureRestorePoint().finally(() => { startSync(); startCloud(); requestPersist().catch(() => {}); setTimeout(() => autoSnapshot(), 4000); setInterval(() => autoSnapshot(), 30 * 60000); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') autoSnapshot(); }); }); }); }, []);
+  useEffect(() => { if (started) return; started = true; s.init().then(() => { ensureRestorePoint().finally(() => { startSync(); startCloud(); requestPersist().catch(() => {}); setTimeout(() => autoSnapshot(), 4000); startLinkedFolder((n) => useStore.getState().toast(useStore.getState().t('lf.found', { n }))).catch(() => {}); consumeShared().catch(() => {}); setInterval(() => autoSnapshot(), 30 * 60000); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') autoSnapshot(); }); }); }); }, []);
   useEffect(() => {
     const root = document.documentElement;
     root.lang = lang; root.dir = lang === 'ar' ? 'rtl' : 'ltr';

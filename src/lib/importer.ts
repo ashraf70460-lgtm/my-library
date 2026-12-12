@@ -15,6 +15,10 @@ export const useImport = create<ImportState>(() => ({ items: [], running: false,
 
 const queue: { file: File | Blob; name: string; path: string; key: string }[] = [];
 
+/** Called after each file is handled, so the linked folder knows which files are already done. */
+export const settledListeners = new Set<(path: string, file: File | Blob, status: ImportStatus) => void>();
+const settle = (job: { path: string; file: File | Blob }, status: ImportStatus) => settledListeners.forEach((f) => { try { f(job.path, job.file, status); } catch { /* */ } });
+
 function setItem(key: string, patch: Partial<ImportItem>) {
   useImport.setState((s) => ({ items: s.items.map((i) => (i.key === key ? { ...i, ...patch } : i)) }));
 }
@@ -55,7 +59,8 @@ async function run() {
         if (!(await hasFile(hash))) {
           await saveFile(hash, job.file);
           setItem(job.key, { status: 'relinked', bookId: existing.id });
-        } else setItem(job.key, { status: 'duplicate', bookId: existing.id });
+          settle(job, 'relinked');
+        } else { setItem(job.key, { status: 'duplicate', bookId: existing.id }); settle(job, 'duplicate'); }
         rec.duplicates++;
         continue;
       }
@@ -63,11 +68,12 @@ async function run() {
       known.set(hash, book);
       setItem(job.key, { status: 'done', bookId: book.id });
       rec.added++; rec.titles.push(book.title);
+      settle(job, 'done');
       useImport.setState((s) => ({ lastBatch: [book.id, ...s.lastBatch].slice(0, 60) }));
     } catch (e: any) {
       console.warn('import failed', job.name, e);
       setItem(job.key, { status: 'failed', error: String(e?.message || e).slice(0, 140) });
-      rec.failed++; logError(`Import failed: ${job.name} — ${String(e?.message || e).slice(0, 200)}`, 'import');
+      rec.failed++; settle(job, 'failed'); logError(`Import failed: ${job.name} — ${String(e?.message || e).slice(0, 200)}`, 'import');
     }
     if (++n % 3 === 0) await new Promise((r) => setTimeout(r, 0));
   }
@@ -106,10 +112,12 @@ async function importOne(file: Blob, name: string, path: string, hash: string): 
   if (prefs.folderRules && segs.length) {
     const newNames = splitList(prefs.newFolderNames);
     const quranNames = splitList(prefs.quranFolderNames);
+    const doneNames = splitList(prefs.finishedFolderNames ?? 'finished, read, done, مقروء, مقروءة, تمت قراءته, منتهي, انتهيت');
     let authorSeg: string | undefined;
     segs.forEach((seg, i) => {
       const s = seg.trim().toLowerCase();
       if (newNames.includes(s)) { book.status = 'want'; return; }
+      if (doneNames.includes(s)) { book.status = 'completed'; book.progress = 1; return; } // no finish date: the real date is unknown
       if (quranNames.some((qn) => s === qn || s.includes(qn))) { quran = true; return; }
       const country = matchCountryFromName(seg);
       if (country) { if (prefs.categoryFromFolder && !book.countries.includes(country)) book.countries.push(country); return; }

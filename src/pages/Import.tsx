@@ -1,4 +1,6 @@
 import { fmtDate } from '../i18n';
+import { useLinked, linkFolder, unlinkFolder, checkForNewBooks, setAuto } from '../lib/linkedFolder';
+import { FolderSync } from 'lucide-react';
 import { getImportHistory, type ImportRecord } from '../lib/safety';
 import { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, AlertCircle, Copy as CopyIcon, FileUp, FolderOpen, Link2, Loader2, Send, XCircle, RefreshCw, Download, HardDrive } from 'lucide-react';
@@ -54,6 +56,7 @@ export default function ImportPage() {
         {isIOS() && <p className="relative mt-4 max-w-lg text-sm text-muted">{t('imp.ios')}</p>}
         <p className="relative mt-5 max-w-lg text-xs text-muted">{t('imp.unsupported')}</p>
       </div>
+      <LinkedFolderCard />
 
       {total > 0 && (
         <Card className="mb-8">
@@ -86,6 +89,7 @@ export default function ImportPage() {
               <Toggle checked={prefs.categoryFromFolder} onChange={(v) => setPrefs({ categoryFromFolder: v })} label={t('imp.catFromFolder')} />
               <Toggle checked={prefs.authorFromFolder} onChange={(v) => setPrefs({ authorFromFolder: v })} label={t('imp.authorFromFolder')} />
               <Field label={t('imp.newFolders')}><input className="field" dir="auto" value={prefs.newFolderNames} onChange={(e) => setPrefs({ newFolderNames: e.target.value })} /></Field>
+              <Field label={t('imp.finishedFolders')}><input className="field" dir="auto" value={prefs.finishedFolderNames ?? ''} onChange={(e) => setPrefs({ finishedFolderNames: e.target.value })} /></Field>
               <Field label={t('imp.quranFolders')}><input className="field" dir="auto" value={prefs.quranFolderNames} onChange={(e) => setPrefs({ quranFolderNames: e.target.value })} /></Field>
             </div>
           )}
@@ -241,6 +245,53 @@ function ImportHistory() {
           </li>
         ))}
       </ul>
+    </Card>
+  );
+}
+
+function LinkedFolderCard() {
+  const t = useT();
+  const lang = useLang();
+  const lf = useLinked();
+  const running = useImport((x) => x.running);
+  useEffect(() => { checkForNewBooks(false).catch(() => {}); }, []);
+  if (!lf.supported) {
+    return (
+      <Card className="mb-6">
+        <h2 className="mb-1 flex items-center gap-2 text-lg font-semibold"><FolderSync size={18} />{t('lf.title')}</h2>
+        <p className="text-sm text-muted">{t('lf.mobile')}</p>
+      </Card>
+    );
+  }
+  const m = lf.meta;
+  return (
+    <Card className="mb-6">
+      <h2 className="mb-1 flex items-center gap-2 text-lg font-semibold"><FolderSync size={18} />{t('lf.title')}</h2>
+      {!m ? (
+        <>
+          <p className="mb-3 text-sm text-muted">{t('lf.intro')}</p>
+          <Button variant="primary" onClick={() => linkFolder()}><FolderOpen size={16} />{t('lf.link')}</Button>
+        </>
+      ) : (
+        <>
+          <div className="mb-1 font-medium" dir="auto">📁 {m.name}</div>
+          <p className="mb-3 text-sm text-muted">
+            {m.lastScan ? t('lf.last', { d: fmtDate(lang, m.lastScan), n: m.lastFound ?? 0, total: m.total ?? 0 }) : t('lf.never')}
+            {lf.scanning ? ` · ${t('lf.scanning', { n: lf.found })}` : ''}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="primary" disabled={lf.scanning} onClick={async () => { const n = await checkForNewBooks(true); if (!n && useLinked.getState().permission === 'granted') useStore.getState().toast(t('lf.none')); }}>
+              {lf.scanning ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} />}{t('lf.check')}
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => linkFolder()}>{t('lf.change')}</Button>
+            <Button size="sm" variant="ghost" onClick={() => unlinkFolder()}>{t('lf.unlink')}</Button>
+          </div>
+          <div className="mt-3"><Toggle checked={m.auto} onChange={(v) => setAuto(v)} label={t('lf.auto')} hint={t('lf.autoHint')} /></div>
+          {lf.permission !== 'granted' && <p className="mt-2 text-xs text-muted">{t('lf.perm')}</p>}
+          {running && <p className="mt-2 text-sm text-forest">{t('lf.importing')}</p>}
+        </>
+      )}
+      <p className="mt-3 text-xs text-muted">{t('lf.note')}</p>
     </Card>
   );
 }

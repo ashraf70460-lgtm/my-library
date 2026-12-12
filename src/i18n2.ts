@@ -60,6 +60,16 @@ export const en2: Record<string, string> = {
   'safe.badgeOk': 'Backed up', 'safe.badgeFull': 'Full backup due', 'safe.badgeNone': 'Not backed up yet',
   'ih.title': 'Import history', 'ih.folder': 'Folder', 'ih.files': 'Files',
   'ih.added': '{n} added', 'ih.dups': '{n} already in library', 'ih.failed': '{n} failed',
+
+  'lf.title': 'Linked folder on this computer', 'lf.intro': 'Pick your books folder once. The app adds every book in it, and later adds only the new books you put there. The folder is only read — nothing in it is changed, moved or deleted.',
+  'lf.link': 'Link a folder', 'lf.change': 'Choose another folder', 'lf.unlink': 'Unlink',
+  'lf.check': 'Check for new books', 'lf.never': 'Not checked yet.', 'lf.last': 'Last checked {d}: {n} new of {total} books in the folder', 'lf.scanning': 'looking… {n} new so far',
+  'lf.none': 'No new books in the folder.', 'lf.found': '{n} new books found in your linked folder — adding them now.', 'lf.found.one': '1 new book found in your linked folder — adding it now.',
+  'lf.auto': 'Check automatically when the app opens', 'lf.autoHint': 'Works while the browser still has permission for the folder; otherwise press "Check for new books".',
+  'lf.perm': 'The browser will ask once to allow reading this folder again.', 'lf.importing': 'Adding books… you can keep using the app; closing it pauses the import, and the next check continues where it stopped.',
+  'lf.note': 'Books already in the library (on this device or synced from your tablet) are recognised and not added twice.',
+  'lf.mobile': 'On a tablet or phone, add new books with "Choose files" above, or share them to My Library from Telegram or your Files app (Share → My Library).',
+  'imp.finishedFolders': 'Folder names for books already read',
 };
 export const ar2: Record<string, string> = {
   'nav.favorites': 'المفضلة', 'nav.countries': 'الدول', 'nav.map': 'خريطة العالم',
@@ -126,4 +136,14 @@ export const ar2: Record<string, string> = {
   'safe.badgeOk': 'محفوظ احتياطيًا', 'safe.badgeFull': 'حان وقت نسخة كاملة', 'safe.badgeNone': 'لا نسخة احتياطية بعد',
   'ih.title': 'سجل الاستيراد', 'ih.folder': 'مجلد', 'ih.files': 'ملفات',
   'ih.added': 'أُضيف {n}', 'ih.dups': '{n} موجود مسبقًا', 'ih.failed': 'فشل {n}',
+
+  'lf.title': 'مجلد مرتبط على هذا الحاسوب', 'lf.intro': 'اختر مجلد كتبك مرة واحدة. يضيف التطبيق كل الكتب فيه، ثم يضيف لاحقًا الكتب الجديدة فقط التي تضعها فيه. المجلد يُقرأ فقط — لا يُغيّر فيه شيء ولا يُنقل ولا يُحذف.',
+  'lf.link': 'اربط مجلدًا', 'lf.change': 'اختر مجلدًا آخر', 'lf.unlink': 'إلغاء الربط',
+  'lf.check': 'ابحث عن كتب جديدة', 'lf.never': 'لم يُفحص بعد.', 'lf.last': 'آخر فحص {d}: {n} جديد من {total} كتابًا في المجلد', 'lf.scanning': 'جارٍ البحث… {n} جديد حتى الآن',
+  'lf.none': 'لا كتب جديدة في المجلد.', 'lf.found': 'وُجد {n} كتاب جديد في مجلدك المرتبط — تجري إضافتها الآن.', 'lf.found.one': 'وُجد كتاب جديد في مجلدك المرتبط — تجري إضافته الآن.',
+  'lf.auto': 'افحص تلقائيًا عند فتح التطبيق', 'lf.autoHint': 'يعمل ما دام المتصفح يملك إذن قراءة المجلد؛ وإلا فاضغط «ابحث عن كتب جديدة».',
+  'lf.perm': 'سيطلب المتصفح مرة واحدة السماح بقراءة هذا المجلد مجددًا.', 'lf.importing': 'تجري إضافة الكتب… يمكنك متابعة استخدام التطبيق؛ إغلاقه يوقف الاستيراد مؤقتًا، والفحص التالي يكمل من حيث توقف.',
+  'lf.note': 'الكتب الموجودة في المكتبة (على هذا الجهاز أو المتزامنة من جهازك اللوحي) تُعرف ولا تُضاف مرتين.',
+  'lf.mobile': 'على الجهاز اللوحي أو الهاتف، أضف الكتب الجديدة من «اختر ملفات» أعلاه، أو شاركها إلى «مكتبتي» من تيليجرام أو تطبيق الملفات (مشاركة ← مكتبتي).',
+  'imp.finishedFolders': 'أسماء مجلدات الكتب المقروءة',
 };

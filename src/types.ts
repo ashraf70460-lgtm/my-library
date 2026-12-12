@@ -190,7 +190,7 @@ export interface Settings {
   defaultSort: 'added' | 'title' | 'author' | 'progress' | 'opened';
   defaultView: 'grid' | 'list';
   reader: ReaderPrefs;
-  importPrefs: { folderRules: boolean; newFolderNames: string; quranFolderNames: string; categoryFromFolder: boolean; authorFromFolder: boolean };
+  importPrefs: { folderRules: boolean; newFolderNames: string; quranFolderNames: string; finishedFolderNames?: string; categoryFromFolder: boolean; authorFromFolder: boolean };
   sync: boolean;
   telegram: { token: string; chats: string };
   booksPerYear: number;

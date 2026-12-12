@@ -28,7 +28,7 @@ export const defaultSettings: Settings = {
     theme: 'ivory', fontFamily: 'auto', fontSize: 19, lineHeight: 1.7, margin: 28, width: 680, paraSpacing: 0.8,
     mode: 'scroll', spread: false, direction: 'auto', justify: false, pdfZoom: 1, pdfMode: 'scroll',
   },
-  importPrefs: { folderRules: true, newFolderNames: 'new, جديد, جديدة, الجديد', quranFolderNames: 'Quran, قرآن, القرآن, القرآن الكريم', categoryFromFolder: true, authorFromFolder: true },
+  importPrefs: { folderRules: true, newFolderNames: 'new, جديد, جديدة, الجديد', quranFolderNames: 'Quran, قرآن, القرآن, القرآن الكريم', finishedFolderNames: 'finished, read, done, مقروء, مقروءة, تمت قراءته, منتهي, انتهيت', categoryFromFolder: true, authorFromFolder: true },
   sync: true,
   telegram: { token: '', chats: '' },
   booksPerYear: 12,
