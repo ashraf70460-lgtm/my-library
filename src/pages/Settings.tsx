@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Download, Upload, Copy, ShieldCheck, Trash2, RefreshCw, Bell, Cloud, Globe } from 'lucide-react';
 import { useStore, useT, useLang } from '../store';
+import { fmtDate } from '../i18n';
 import { Button, Card, ConfirmDialog, Field, Modal, PageTitle, Segmented, Toggle } from '../components/ui';
 import { Appearance } from '../reader/Appearance';
 import { exportJson, exportBooksCsv, exportHistoryCsv, exportNotesMd, restoreBackup, wipeEverything, getRestorePoint } from '../lib/backup';
-import { DuplicatesButton } from '../components/Duplicates';
 import { saveFile, isHostedByClaude } from '../lib/claude';
 import { isPersisted, requestPersist } from '../lib/storage';
 import { pull, startSync } from '../lib/sync';
@@ -12,6 +12,8 @@ import { CloudCard } from '../components/CloudCard';
 import { InstallCard } from '../components/Install';
 import { SafetyCard } from '../components/SafetyCard';
 import { DevicesCard } from '../components/DevicesCard';
+import { DuplicatesCard } from '../components/DuplicatesCard';
+import { autoJoin, findDuplicates } from '../lib/dupes';
 
 function Section({ title, icon, children }: { title: string; icon?: React.ReactNode; children: React.ReactNode }) {
   return <Card className="mb-6"><h2 className="mb-4 flex items-center gap-2 text-lg font-semibold">{icon}{title}</h2>{children}</Card>;
@@ -37,6 +39,7 @@ export default function SettingsPage() {
       <PageTitle title={t('set.title')} />
       <SafetyCard />
       <DevicesCard />
+      <DuplicatesCard />
       <CloudCard />
       <InstallCard />
       <Section title={t('set.language')}>
@@ -100,16 +103,26 @@ export default function SettingsPage() {
           <div className="mb-1 font-medium">{t('set.restore')}</div>
           <p className="mb-3 text-sm text-muted">{t('set.restoreHint')}</p>
           <label className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-line px-4 py-2 text-sm hover:bg-paper"><Upload size={16} />{t('set.restore')}
-            <input type="file" accept=".json,.zip" multiple className="sr-only" onChange={async (e) => { const fs = [...(e.target.files || [])]; if (!fs.length) return; let n = 0; try { for (let i = 0; i < fs.length; i++) n += await restoreBackup(fs[i], (d, tot) => setMsg(t('set.restoring', { p: Math.round((d / tot) * 100), part: i + 1, parts: fs.length }))); setMsg(t('set.restarted', { n })); } catch (err: any) { setMsg(String(err?.message || err)); } e.target.value = ''; }} />
+            <input type="file" accept=".json,.zip" multiple className="sr-only" onChange={async (e) => {
+              const picked = [...(e.target.files || [])]; e.target.value = ''; if (!picked.length) return;
+              const seen = new Set<string>(); const fs = picked.filter((f) => { const k = f.name + ':' + f.size; if (seen.has(k)) return false; seen.add(k); return true; });
+              let n = 0; const already: string[] = [];
+              try {
+                for (let i = 0; i < fs.length; i++) {
+                  const r = await restoreBackup(fs[i], (d, tot) => setMsg(t('set.restoring', { p: Math.round((d / tot) * 100), part: i + 1, parts: fs.length })));
+                  if (r.alreadyAt) already.push(t('rs.already', { name: fs[i].name, date: fmtDate(lang, r.alreadyAt) })); else n += r.records;
+                }
+                const joined = await autoJoin();
+                const review = (await findDuplicates()).length;
+                setMsg([picked.length > fs.length ? t('rs.pickedTwice', { n: picked.length - fs.length }) : '', ...already, n || !already.length ? t('set.restarted', { n }) : '', joined ? t('dup.joinedN', { n: joined }) : '', review ? t('dup.toReview', { n: review }) : ''].filter(Boolean).join(' '));
+                window.dispatchEvent(new Event('ml-dupes'));
+              } catch (err: any) { setMsg(String(err?.message || err)); }
+            }} />
           </label>
         </div>
         <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-line pt-4">
           <span className="flex-1 text-sm text-muted">{t('rp.hint')}</span>
           <Button size="sm" variant="ghost" onClick={async () => { const rp = await getRestorePoint(); if (!rp) { setMsg(t('rp.none')); return; } offer(`my-library-before-2.0-${new Date(rp.at).toISOString().slice(0, 10)}.json`, rp.json, 'application/json'); }}>{t('rp.download')}</Button>
-        </div>
-        <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-line pt-4">
-          <span className="flex-1 text-sm text-muted">{t('dup.hint')}</span>
-          <DuplicatesButton />
         </div>
         {msg && <p className="mt-3 text-sm text-forest">{msg}</p>}
       </Section>

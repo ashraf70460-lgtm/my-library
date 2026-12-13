@@ -75,14 +75,26 @@ export async function fullBackupZip(onProgress?: (p: number) => void): Promise<B
   return zip.generateAsync({ type: 'blob', compression: 'STORE' });
 }
 
-export async function restoreBackup(file: File, onProgress?: (done: number, total: number) => void): Promise<number> {
+export interface RestoreResult { records: number; files: number; alreadyAt?: number }
+const RESTORED_KEY = 'restored-backups';
+function fingerprint(str: string) { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36) + str.length.toString(36); }
+
+/** Restore one backup file (or one part of a multi-part backup). A part that was already restored here is skipped. */
+export async function restoreBackup(file: File, onProgress?: (done: number, total: number) => void, opts: { again?: boolean } = {}): Promise<RestoreResult> {
   let data: any;
   let zip: JSZip | null = null;
+  let jsonText: string;
   if (/\.zip$/i.test(file.name)) {
     zip = await JSZip.loadAsync(file);
-    data = JSON.parse(await zip.file('library.json')!.async('string'));
-  } else data = JSON.parse(await file.text());
+    const lj = zip.file('library.json');
+    if (!lj) throw new Error('Not a My Library backup');
+    jsonText = await lj.async('string');
+  } else jsonText = await file.text();
+  data = JSON.parse(jsonText);
   if (data?.app !== 'my-library') throw new Error('Not a My Library backup');
+  const sig = fingerprint(jsonText + '|' + (zip ? Object.keys(zip.files).sort().join(',') : ''));
+  const done = ((await get<Record<string, number>>('kv', RESTORED_KEY)) || {}) as Record<string, number>;
+  if (done[sig] && !opts.again) return { records: 0, files: 0, alreadyAt: done[sig] };
   const s = useStore.getState();
   let n = 0;
   for (const k of RECORD_KINDS) {
@@ -93,6 +105,7 @@ export async function restoreBackup(file: File, onProgress?: (done: number, tota
     useStore.getState().applyRemote(k, newer);
     n += newer.length;
   }
+  let files = 0;
   if (zip) {
     const names = Object.keys(zip.files);
     let i = 0;
@@ -100,14 +113,14 @@ export async function restoreBackup(file: File, onProgress?: (done: number, tota
       onProgress?.(++i, names.length);
       const entry = zip.files[name];
       if (entry.dir) continue; // folder entries such as "files/" and "covers/" hold nothing
-      if (name.startsWith('files/')) await storeFile(name.slice(6), await entry.async('blob'));
+      if (name.startsWith('files/')) { await storeFile(name.slice(6), await entry.async('blob')); files++; }
       else if (name.startsWith('covers/')) await saveCover(name.slice(7).replace(/\.txt$/, ''), await entry.async('string'));
     }
   }
   if (data.settings) useStore.getState().setSettings({ ...data.settings, telegram: s.settings.telegram, onboarded: true });
+  await put('kv', RESTORED_KEY, { ...done, [sig]: Date.now() });
   pull().catch(() => {});
-  import('./devices').then((m) => m.mergeSameFileRecords()).catch(() => {});
-  return n;
+  return { records: n, files };
 }
 
 export async function wipeEverything() {

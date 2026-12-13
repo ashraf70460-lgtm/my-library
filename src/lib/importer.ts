@@ -3,6 +3,7 @@ import { create } from 'zustand';
 import type { Book, Collection } from '../types';
 import { useStore, uid } from '../store';
 import { saveFile, saveCover, hasFile } from './storage';
+import { findLikelyCopy } from './dupes';
 import { extractMetadata, extOf, hashBlob, SUPPORTED, UNSUPPORTED, CHARS_PER_PAGE, guessFromFileName } from './parse';
 import { matchCountryFromName } from './world';
 import { genreDefs } from './genres';
@@ -71,6 +72,7 @@ async function run() {
       settle(job, 'done');
       useImport.setState((s) => ({ lastBatch: [book.id, ...s.lastBatch].slice(0, 60) }));
     } catch (e: any) {
+      if (e instanceof LikelyCopy) { setItem(job.key, { status: 'duplicate', bookId: e.bookId, error: 'copy' }); settle(job, 'duplicate'); rec.duplicates++; continue; }
       console.warn('import failed', job.name, e);
       setItem(job.key, { status: 'failed', error: String(e?.message || e).slice(0, 140) });
       rec.failed++; settle(job, 'failed'); logError(`Import failed: ${job.name} — ${String(e?.message || e).slice(0, 200)}`, 'import');
@@ -83,6 +85,8 @@ async function run() {
 }
 
 const splitList = (s: string) => s.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
+
+class LikelyCopy extends Error { constructor(public bookId: string) { super('likely-copy'); } }
 
 async function importOne(file: Blob, name: string, path: string, hash: string): Promise<Book> {
   const st = useStore.getState();
@@ -144,6 +148,10 @@ async function importOne(file: Blob, name: string, path: string, hash: string): 
   if (book.year) src.year = 'file';
   if (book.publisher) src.publisher = 'file';
   book.metaSource = src;
+
+  // a second copy of a book already here (same title, author and size, different file): don't add it twice
+  const copy = await findLikelyCopy(book);
+  if (copy) throw new LikelyCopy(copy.id);
 
   await saveFile(hash, file);
   if (parsed.cover) await saveCover(id, parsed.cover);

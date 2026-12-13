@@ -2,10 +2,10 @@
 // records that two devices made for the same book file, and lists books missing on each device.
 import { create } from 'zustand';
 import { useStore, uid } from '../store';
-import type { Book, BookStatus } from '../types';
+import type { Book } from '../types';
 import { allKeys, lsGet, lsSet } from './storage';
 import { cloudConfig, cloudReady, flushCloud, pullCloud, startCloud } from './cloud';
-import { takeSnapshot, logError } from './safety';
+import { logError } from './safety';
 
 export interface DeviceInventory { id: string; name: string; at: number; hashes: string[] }
 export interface CompareRow { device: DeviceInventory; missingHere: Book[]; missingThere: Book[] }
@@ -32,40 +32,11 @@ async function api(op: string, init: RequestInit = {}) {
   return r.json();
 }
 
-const rank: Record<BookStatus, number> = { completed: 5, reading: 4, onhold: 3, want: 2, unread: 1, abandoned: 0 } as any;
 
-/** Two devices imported the same file separately: keep one record, move notes, sessions and shelves onto it. */
+/** Join entries that are the same book (same file, or a second copy imported on this device). Files are never touched. */
 export async function mergeSameFileRecords(): Promise<number> {
-  const s = useStore.getState();
-  const groups = new Map<string, Book[]>();
-  for (const b of Object.values(s.books)) if (!b.deleted) { const g = groups.get(b.fileHash) || []; g.push(b); groups.set(b.fileHash, g); }
-  const dupes = [...groups.values()].filter((g) => g.length > 1);
-  if (!dupes.length) return 0;
-  await takeSnapshot(); // restore point before changing anything
-  let merged = 0;
-  for (const g of dupes) {
-    g.sort((a, b) => (b.progress || 0) - (a.progress || 0) || (a.addedAt || 0) - (b.addedAt || 0));
-    const keep = { ...g[0] };
-    for (const other of g.slice(1)) {
-      const later = (other.lastOpenedAt || 0) > (keep.lastOpenedAt || 0);
-      keep.progress = Math.max(keep.progress || 0, other.progress || 0);
-      if ((rank[other.status] ?? 0) > (rank[keep.status] ?? 0)) { keep.status = other.status; keep.completedAt = keep.completedAt || other.completedAt; }
-      keep.favorite = keep.favorite || other.favorite;
-      keep.rating = Math.max(keep.rating || 0, other.rating || 0) || undefined;
-      keep.tags = [...new Set([...(keep.tags || []), ...(other.tags || [])])];
-      keep.genres = [...new Set([...(keep.genres || []), ...(other.genres || [])])];
-      keep.countries = [...new Set([...(keep.countries || []), ...(other.countries || [])])];
-      if (later) { keep.position = other.position; keep.lastOpenedAt = other.lastOpenedAt; }
-      const st = useStore.getState();
-      for (const a of Object.values(st.annotations)) if (a.bookId === other.id && !a.deleted) st.upsert('annotations', { ...a, bookId: keep.id });
-      for (const x of Object.values(st.sessions)) if ((x as any).bookId === other.id && !(x as any).deleted) st.upsert('sessions', { ...(x as any), bookId: keep.id });
-      for (const c of Object.values(st.collections)) if (!c.deleted && c.bookIds.includes(other.id)) st.upsert('collections', { ...c, bookIds: [...new Set(c.bookIds.map((id) => (id === other.id ? keep.id : id)))] });
-      st.remove('books', other.id); // record only; the shared file stays
-      merged++;
-    }
-    useStore.getState().upsert('books', keep);
-  }
-  return merged;
+  const { autoJoin } = await import('./dupes');
+  return autoJoin();
 }
 
 /** Sync button: push and pull records, merge same-file duplicates, share this device's list of files, compare devices. */
