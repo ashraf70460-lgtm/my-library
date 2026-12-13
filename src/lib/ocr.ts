@@ -152,3 +152,31 @@ async function runQueue() {
     }
   }
 }
+
+// ---------- search inside recognised books (for the main Search page) ----------
+export interface OcrHit { bookId: string; page: number; snippet: string }
+const fold = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[ً-ٰـ]/g, '')
+  .replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/[̀-ͯ]/g, '');
+
+/** Look for words in every page that has been recognised. Stops at `limit` hits; `isStale` lets a newer search cancel it. */
+export async function searchOcr(q: string, limit = 30, isStale: () => boolean = () => false): Promise<OcrHit[]> {
+  const words = fold(q.trim()).split(/\s+/).filter(Boolean);
+  if (!words.length || words.join('').length < 2) return [];
+  const books = Object.values(useStore.getState().books).filter((b) => !b.deleted && b.ocr?.pages);
+  const out: OcrHit[] = [];
+  for (const b of books) {
+    for (let p = 1; p <= (b.ocr!.total || 0); p++) {
+      if (isStale()) return out;
+      const o = await getOcr(b.fileHash, p);
+      if (!o) continue;
+      const text = ocrText(o).replace(/\s+/g, ' ');
+      const f = fold(text);
+      if (!words.every((w) => f.includes(w))) continue;
+      // folding can change length slightly; take the snippet around the first word's position
+      const at = Math.max(0, f.indexOf(words[0]));
+      out.push({ bookId: b.id, page: p, snippet: (at > 50 ? '…' : '') + text.slice(Math.max(0, at - 50), at + 90) + '…' });
+      if (out.length >= limit) return out;
+    }
+  }
+  return out;
+}

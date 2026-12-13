@@ -10,6 +10,7 @@ import { Monogram, useAuthorsIndex } from './Authors';
 import { Chip, SectionHeader } from '../components/ui';
 import { BookBrowser } from '../components/BookBrowser';
 import { fmtDate } from '../i18n';
+import { searchOcr, type OcrHit } from '../lib/ocr';
 
 export default function SearchPage({ initial }: { initial?: string }) {
   const t = useT();
@@ -44,7 +45,20 @@ export default function SearchPage({ initial }: { initial?: string }) {
       langs: (['ar', 'en'] as const).filter((l) => norm(t('lang.' + l)).includes(n) || l === n),
     };
   }, [n, books, ann, journal, authors, lang]);
-  const none = r && !r.books.length && !r.authors.length && !r.notes.length && !r.genres.length && !r.countries.length && !r.journal.length && !r.langs.length && !r.regions.length;
+  // words inside scanned books whose text has been recognised (read from the device, so it comes a moment later)
+  const hasOcr = books.some((b) => b.ocr?.pages);
+  const [inside, setInside] = useState<{ q: string; hits: OcrHit[]; busy: boolean }>({ q: '', hits: [], busy: false });
+  useEffect(() => {
+    const term = q.trim();
+    if (!hasOcr || term.length < 3) { setInside({ q: term, hits: [], busy: false }); return; }
+    let stale = false;
+    const id = setTimeout(() => {
+      setInside({ q: term, hits: [], busy: true });
+      searchOcr(term, 30, () => stale).then((hits) => { if (!stale) setInside({ q: term, hits, busy: false }); });
+    }, 450);
+    return () => { stale = true; clearTimeout(id); };
+  }, [q, hasOcr]);
+  const none = r && !inside.hits.length && !inside.busy && !r.books.length && !r.authors.length && !r.notes.length && !r.genres.length && !r.countries.length && !r.journal.length && !r.langs.length && !r.regions.length;
   // autocomplete: titles that start with the words first, then authors, places and genres
   const sugs = useMemo(() => {
     if (!r) return [];
@@ -107,6 +121,19 @@ export default function SearchPage({ initial }: { initial?: string }) {
             {r.countries.map((c) => <Chip key={c.id} onClick={() => s.navigate({ name: 'country', id: c.id })}>{c.flag} {c.lit[lang]}</Chip>)}
             {r.regions.map((x) => <Chip key={x.id} onClick={() => s.navigate({ name: 'map', id: x.id })}><Globe2 size={13} />{x[lang]}</Chip>)}
             {r.langs.map((l) => <Chip key={l} onClick={() => setQ('')}>{t('lang.' + l)}: {books.filter((b) => b.language === l).length}</Chip>)}
+          </div>
+        </section>
+      )}
+      {r && (inside.busy || inside.hits.length > 0) && (
+        <section className="mb-8"><SectionHeader title={`${t('search.inside')}${inside.hits.length ? ' · ' + inside.hits.length : ''}`} />
+          {inside.busy && !inside.hits.length && <p className="text-sm text-muted">{t('search.insideBusy')}</p>}
+          <div className="flex flex-col gap-2">
+            {inside.hits.map((h) => { const b = s.books[h.bookId]; return b && (
+              <button key={h.bookId + h.page} type="button" onClick={() => s.openReader(b.id, { page: h.page })} className="rounded-xl border border-line bg-card p-3 text-start hover:bg-paper">
+                <div className="mb-1 flex items-baseline gap-2 text-sm"><span className="truncate font-medium" dir="auto">{b.title}</span><span className="shrink-0 text-xs text-muted">{t('search.page', { p: h.page })}</span></div>
+                <div className="line-clamp-2 text-sm text-muted" dir="auto">{h.snippet}</div>
+              </button>
+            ); })}
           </div>
         </section>
       )}
