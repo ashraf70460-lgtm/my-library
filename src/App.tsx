@@ -12,6 +12,7 @@ import { storageAvailable } from './lib/storage';
 import { ensureRestorePoint } from './lib/backup';
 import { installErrorLog, autoSnapshot } from './lib/safety';
 import { BackupBadge } from './components/SafetyCard';
+import { OldCopyBanner } from './components/OldCopyBanner';
 import { startLinkedFolder } from './lib/linkedFolder';
 import { consumeShared } from './lib/shareTarget';
 import { useDevices, syncNow } from './lib/devices';
@@ -224,7 +225,7 @@ export default function App() {
         )}
 
         <main id="main-scroll" className="scroll-thin relative flex-1 overflow-y-auto pb-24 lg:pb-10">
-          <div key={r.name + (r.id || '')} className="fade-in mx-auto w-full max-w-[1240px] px-4 py-6 sm:px-8 sm:py-8">{page}</div>
+          <div key={r.name + (r.id || '')} className="fade-in mx-auto w-full max-w-[1240px] px-4 py-6 sm:px-8 sm:py-8"><OldCopyBanner />{page}</div>
         </main>
 
         {/* Bottom nav (phones/tablets) */}
