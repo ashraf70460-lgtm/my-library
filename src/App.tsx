@@ -43,6 +43,21 @@ let started = false;
 const Reader = lazy(() => import('./reader/Reader'));
 const WorldMapPage = lazy(() => import('./pages/WorldMap'));
 const CheckDetailsPage = lazy(() => import('./pages/CheckDetails'));
+import { useOcr, stopOcr } from './lib/ocr';
+
+/** Small progress pill while a book's text is being recognised (it keeps going after the book is closed). */
+function OcrPill() {
+  const job = useOcr((x) => x.job);
+  const t = useT();
+  if (!job) return null;
+  return (
+    <div className="fixed bottom-20 start-3 z-40 flex max-w-[90vw] items-center gap-2 rounded-full border border-line bg-card px-3 py-1.5 text-xs shadow-md lg:bottom-4" dir="auto">
+      <span className="h-3 w-3 animate-spin rounded-full border-2 border-forest/30 border-t-forest" />
+      <span className="truncate">{job.title} · {job.done}/{job.total}</span>
+      <button type="button" className="text-muted hover:text-ink" onClick={stopOcr}>{t('ocr.stop')}</button>
+    </div>
+  );
+}
 
 export const NAV = [
   { name: 'home', icon: Home }, { name: 'books', icon: Library }, { name: 'continue', icon: BookOpen }, { name: 'favorites', icon: Heart },
@@ -272,7 +287,7 @@ export default function App() {
       </div>
 
       {s.readerBookId && <Suspense fallback={<div className="fixed inset-0 z-[70] flex items-center justify-center bg-ivory">{t('loading')}</div>}><Reader key={s.readerBookId} bookId={s.readerBookId} /></Suspense>}
-      <Toasts />
+      <OcrPill /><Toasts />
     </div>
   );
 }

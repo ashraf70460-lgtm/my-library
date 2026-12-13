@@ -6,6 +6,8 @@ import { useT } from '../store';
 import type { Loc, ReaderApi } from './FlowReader';
 import { pageBlocks, normaliseText, type PageBlock } from '../lib/pdftext';
 import { fontCss } from './Appearance';
+import { getOcr, ocrPage, ocrText, pageIsScanned, queueBookOcr, stopOcr, useOcr, type OcrPage } from '../lib/ocr';
+import { useStore } from '../store';
 
 interface Props {
   book: Book;
@@ -60,6 +62,22 @@ export const PdfReader = forwardRef<ReaderApi, Props>(function PdfReader({ book,
     return () => ro.disconnect();
   }, [doc]);
 
+  // a scanned book (pictures of pages): offer to recognise its text
+  const [scannedBook, setScannedBook] = useState(false);
+  const [bannerOff, setBannerOff] = useState(false);
+  const job = useOcr((x) => (x.job?.bookId === book.id ? x.job : null));
+  const queued = useOcr((x) => x.queue.includes(book.id));
+  useEffect(() => {
+    let off = false;
+    (async () => {
+      let scanned = 0; const k = Math.min(3, n);
+      for (let p = 1; p <= k; p++) if (await pageIsScanned(await doc.getPage(p))) scanned++;
+      if (!off && scanned === k) setScannedBook(true);
+    })().catch(() => {});
+    return () => { off = true; };
+  }, [doc]);
+  useEffect(() => { const h = (e: any) => { if (e.detail?.hash === book.fileHash) textCache.current.delete(e.detail.page); }; window.addEventListener('ml-ocr', h); return () => window.removeEventListener('ml-ocr', h); }, [book.fileHash]);
+
   const fit = prefs.pdfFit || 'zoom';
   const avail = (width - 24 - (spread ? 12 : 0)) / (spread ? 2 : 1);
   const pageW = Math.max(160, fit === 'width' ? avail : fit === 'page' ? Math.min(avail, (height - 112) / ratio) : Math.min(avail, spread ? 700 : 900) * prefs.pdfZoom);
@@ -83,7 +101,8 @@ export const PdfReader = forwardRef<ReaderApi, Props>(function PdfReader({ book,
   const getText = async (p: number) => {
     if (textCache.current.has(p)) return textCache.current.get(p)!;
     const tc = await (await doc.getPage(p)).getTextContent();
-    const s = normaliseText(tc.items.map((i: any) => i.str + (i.hasEOL ? '\n' : '')).join(' '));
+    let s = normaliseText(tc.items.map((i: any) => i.str + (i.hasEOL ? '\n' : '')).join(' '));
+    if (s.replace(/\s/g, '').length < 12) { const o = await getOcr(book.fileHash, p); if (o) s = ocrText(o); } // a scanned page: use its recognised text
     textCache.current.set(p, s);
     return s;
   };
@@ -177,21 +196,39 @@ export const PdfReader = forwardRef<ReaderApi, Props>(function PdfReader({ book,
       onMouseUp={() => setTimeout(readSelection, 10)} onKeyUp={() => setTimeout(readSelection, 10)}
       onTouchStart={(e) => { touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }; }}
       onTouchEnd={(e) => { setTimeout(readSelection, 300); const st = touch.current; touch.current = null; if (!st || !single || !window.getSelection()?.isCollapsed) return; const dx = e.changedTouches[0].clientX - st.x; if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(e.changedTouches[0].clientY - st.y) * 1.5) go(dx < 0 ? (rtl ? page - step : page + step) : (rtl ? page + step : page - step)); }}>
+      {scannedBook && !bannerOff && (!book.ocr?.finished || job) && (
+        <div className="fixed start-1/2 top-16 z-20 flex w-[min(36rem,92vw)] -translate-x-1/2 flex-wrap items-center gap-2 rounded-2xl border px-4 py-2.5 text-sm shadow-md rtl:translate-x-1/2" dir="auto"
+          style={{ background: 'var(--r-bg, #fff)', borderColor: 'var(--r-line, #ddd)', color: 'var(--r-fg, inherit)' }} onClick={(e) => e.stopPropagation()}>
+          {job ? (
+            <>
+              <span className="flex-1">{t('ocr.running', { d: job.done, n: job.total })}</span>
+              <div className="h-1.5 w-full overflow-hidden rounded-full" style={{ background: 'var(--r-line, #eee)' }}><div className="h-full bg-forest" style={{ width: `${(job.done / Math.max(1, job.total)) * 100}%` }} /></div>
+              <button type="button" className="rounded-full px-3 py-1" style={{ background: 'var(--r-line, #eee)' }} onClick={stopOcr}>{t('ocr.stop')}</button>
+            </>
+          ) : (
+            <>
+              <span className="min-w-[12rem] flex-1">{book.ocr?.pages ? t('ocr.partly', { d: book.ocr.pages, n: book.ocr.total }) : t('ocr.scanned')}</span>
+              <button type="button" disabled={queued} className="rounded-full bg-forest px-3 py-1.5 text-ivory disabled:opacity-60" onClick={() => queueBookOcr(book.id)}>{queued ? t('ocr.queued') : book.ocr?.pages ? t('ocr.continue') : t('ocr.wholeBook')}</button>
+              <button type="button" className="px-2 opacity-70" onClick={() => setBannerOff(true)}>{t('ocr.later')}</button>
+            </>
+          )}
+        </div>
+      )}
       {width > 0 && textMode ? (
         <div className="mx-auto" style={{ width: Math.max(200, Math.min(prefs.width, width - prefs.margin * 2)) }}>
-          {[...Array(n)].map((_, i) => <PdfTextPage key={i} doc={doc} num={i + 1} prefs={prefs} rtl={rtl} />)}
+          {[...Array(n)].map((_, i) => <PdfTextPage hash={book.fileHash} key={i} doc={doc} num={i + 1} prefs={prefs} rtl={rtl} />)}
         </div>
       ) : width > 0 && (spread ? (
         (single ? [first(page)] : [...Array(Math.ceil(n / 2))].map((_, i) => i * 2 + 1)).map((p0) => (
           <div key={p0} data-page={p0} className={`mx-auto flex justify-center gap-3 ${rtl ? 'flex-row-reverse' : ''}`} style={{ marginBottom: 16 }}>
-            <PdfPage doc={doc} num={p0} w={pageW} h={pageH} eager={single} rotate={rotate} inRow marks={marksFor(p0)} onMark={onOpenMark} />
-            {p0 + 1 <= n ? <PdfPage doc={doc} num={p0 + 1} w={pageW} h={pageH} eager={single} rotate={rotate} inRow marks={marksFor(p0 + 1)} onMark={onOpenMark} /> : <div style={{ width: pageW }} />}
+            <PdfPage hash={book.fileHash} doc={doc} num={p0} w={pageW} h={pageH} eager={single} rotate={rotate} inRow marks={marksFor(p0)} onMark={onOpenMark} />
+            {p0 + 1 <= n ? <PdfPage hash={book.fileHash} doc={doc} num={p0 + 1} w={pageW} h={pageH} eager={single} rotate={rotate} inRow marks={marksFor(p0 + 1)} onMark={onOpenMark} /> : <div style={{ width: pageW }} />}
           </div>
         ))
       ) : single ? (
-        <PdfPage key={page} doc={doc} num={page} w={pageW} h={pageH} eager rotate={rotate} marks={marksFor(page)} onMark={onOpenMark} />
+        <PdfPage hash={book.fileHash} key={page} doc={doc} num={page} w={pageW} h={pageH} eager rotate={rotate} marks={marksFor(page)} onMark={onOpenMark} />
       ) : (
-        [...Array(n)].map((_, i) => <PdfPage key={i} doc={doc} num={i + 1} w={pageW} h={pageH} rotate={rotate} marks={marksFor(i + 1)} onMark={onOpenMark} />)
+        [...Array(n)].map((_, i) => <PdfPage hash={book.fileHash} key={i} doc={doc} num={i + 1} w={pageW} h={pageH} rotate={rotate} marks={marksFor(i + 1)} onMark={onOpenMark} />)
       ))}
       {sel && onHighlight && (
         <div className="fixed z-50 -translate-x-1/2 -translate-y-full rounded-2xl border p-2 shadow-lg" style={{ left: Math.max(110, Math.min(window.innerWidth - 110, sel.x)), top: Math.max(70, sel.y - 8), background: 'var(--r-bg, #fff)', borderColor: 'var(--r-line, #ddd)' }}
@@ -213,11 +250,40 @@ export const PdfReader = forwardRef<ReaderApi, Props>(function PdfReader({ book,
   );
 });
 
-function PdfPage({ doc, num, w, h, eager, rotate = 0, inRow, marks = [], onMark }: { doc: any; num: number; w: number; h: number; eager?: boolean; rotate?: number; inRow?: boolean; marks?: Annotation[]; onMark?: (a: Annotation) => void }) {
+/** Lay recognised words over the page picture as invisible, selectable text (like a PDF's own text layer). */
+function drawOcrLayer(tl: HTMLDivElement, o: OcrPage, rotate: number, pageH: number) {
+  tl.replaceChildren();
+  const frag = document.createDocumentFragment();
+  const spans: { el: HTMLSpanElement; w: number }[] = [];
+  const W = tl.clientWidth || 1, H = pageH || tl.clientHeight || 1;
+  for (const line of o.lines) {
+    line.w.forEach((wd, i) => {
+      const [x, y, bw, bh] = rotRect(wd.b, rotate);
+      const el = document.createElement('span');
+      el.textContent = wd.t + (i < line.w.length - 1 ? ' ' : '');
+      el.dir = line.rtl ? 'rtl' : 'ltr';
+      el.style.left = `${x * 100}%`; el.style.top = `${y * 100}%`;
+      el.style.fontSize = `${Math.max(4, (rotate % 180 ? bw * W : bh * H) * 0.82)}px`;
+      el.style.fontFamily = 'sans-serif';
+      spans.push({ el, w: (rotate % 180 ? bh * H : bw * W) });
+      frag.appendChild(el);
+    });
+    const br = document.createElement('br'); frag.appendChild(br);
+  }
+  tl.appendChild(frag);
+  for (const s of spans) { const nat = s.el.getBoundingClientRect().width; if (nat > 0) s.el.style.transform = `scaleX(${s.w / nat})`; }
+}
+
+function PdfPage({ doc, hash, num, w, h, eager, rotate = 0, inRow, marks = [], onMark }: { doc: any; hash: string; num: number; w: number; h: number; eager?: boolean; rotate?: number; inRow?: boolean; marks?: Annotation[]; onMark?: (a: Annotation) => void }) {
+  const t = useT();
   const ref = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const layer = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(!!eager);
+  const [scanned, setScanned] = useState<'' | 'no-text' | 'ocr'>('');
+  const [busy, setBusy] = useState(false);
+  const [ocrTick, setOcrTick] = useState(0);
+  useEffect(() => { const hnd = (e: any) => { if (e.detail?.hash === hash && e.detail.page === num) setOcrTick((x) => x + 1); }; window.addEventListener('ml-ocr', hnd); return () => window.removeEventListener('ml-ocr', hnd); }, [hash, num]);
   useEffect(() => {
     if (eager) return;
     const el = ref.current!;
@@ -247,7 +313,17 @@ function PdfPage({ doc, num, w, h, eager, rotate = 0, inRow, marks = [], onMark 
         tl.replaceChildren();
         const cssScale = w / base.width;
         tl.style.setProperty('--scale-factor', String(cssScale));
-        getPdfjs().then((pdfjs) => {
+        pageIsScanned(p).then(async (isScan) => {
+          if (cancelled) return;
+          if (isScan) {
+            // a picture of a page: show its recognised text if it has been read already
+            const o = await getOcr(hash, num);
+            if (cancelled) return;
+            if (o) { drawOcrLayer(tl, o, rotate, h); setScanned('ocr'); } else setScanned('no-text');
+            return;
+          }
+          setScanned('');
+          const pdfjs = await getPdfjs();
           if (cancelled || !pdfjs.TextLayer) return;
           textTask = new pdfjs.TextLayer({ textContentSource: p.streamTextContent(), container: tl, viewport: p.getViewport({ scale: cssScale, rotation }) });
           textTask.render().catch(() => {});
@@ -256,7 +332,11 @@ function PdfPage({ doc, num, w, h, eager, rotate = 0, inRow, marks = [], onMark 
     });
     let textTask: any;
     return () => { cancelled = true; task?.cancel?.(); textTask?.cancel?.(); };
-  }, [visible, w, doc, num, rotate]);
+  }, [visible, w, doc, num, rotate, ocrTick]);
+  const readThisPage = async (e: React.MouseEvent) => {
+    e.stopPropagation(); setBusy(true);
+    try { await ocrPage(doc, hash, num); } catch (err: any) { useStore.getState().toast(t('ocr.failed')); console.warn(err); } finally { setBusy(false); }
+  };
   return (
     <div ref={ref} data-page={inRow ? undefined : num} data-num={num} className={`pdf-page ${inRow ? '!m-0' : ''}`} style={{ width: w, height: h }}>
       <canvas ref={canvas} />
@@ -266,6 +346,12 @@ function PdfPage({ doc, num, w, h, eager, rotate = 0, inRow, marks = [], onMark 
       ); }))}
       {marks.filter((a) => a.note).map((a) => { const [x, y] = rotRect(a.rects![0], rotate); return <span key={a.id + 'n'} className="pointer-events-none absolute z-[3] -translate-x-1/2 -translate-y-1/2 text-[13px]" style={{ left: `${x * 100}%`, top: `${y * 100}%` }}>📝</span>; })}
       <div ref={layer} className="textLayer" />
+      {visible && scanned === 'no-text' && (
+        <button type="button" data-mark disabled={busy} onClick={readThisPage} onMouseUp={(e) => e.stopPropagation()} onTouchEnd={(e) => e.stopPropagation()}
+          className="absolute bottom-2 end-2 z-[4] inline-flex items-center gap-1.5 rounded-full bg-black/60 px-3 py-1.5 text-xs text-white backdrop-blur hover:bg-black/75 disabled:opacity-80">
+          {busy ? <span className="h-3 w-3 animate-spin rounded-full border-2 border-white/40 border-t-white" /> : <span aria-hidden>Aa</span>}{busy ? t('ocr.reading') : t('ocr.thisPage')}
+        </button>
+      )}
       <span className="absolute -bottom-5 start-1/2 -translate-x-1/2 text-[11px] opacity-50">{num}</span>
     </div>
   );
@@ -273,7 +359,14 @@ function PdfPage({ doc, num, w, h, eager, rotate = 0, inRow, marks = [], onMark 
 
 const blockCache = new WeakMap<object, Map<number, PageBlock[]>>();
 
-function PdfTextPage({ doc, num, prefs, rtl }: { doc: any; num: number; prefs: ReaderPrefs; rtl: boolean }) {
+/** Paragraphs from recognised text (same shape as a text PDF's page blocks). */
+function ocrBlocks(o: OcrPage): PageBlock[] {
+  const out: PageBlock[] = []; let p = -1;
+  for (const l of o.lines) { if (l.p !== p || !out.length) out.push({ type: 'p', text: l.t }); else out[out.length - 1].text += ' ' + l.t; p = l.p; }
+  return out;
+}
+
+function PdfTextPage({ doc, hash, num, prefs, rtl }: { doc: any; hash: string; num: number; prefs: ReaderPrefs; rtl: boolean }) {
   const ref = useRef<HTMLElement>(null);
   const [blocks, setBlocks] = useState<PageBlock[] | null>(() => blockCache.get(doc)?.get(num) ?? null);
   useEffect(() => {
@@ -282,7 +375,8 @@ function PdfTextPage({ doc, num, prefs, rtl }: { doc: any; num: number; prefs: R
     const io = new IntersectionObserver(([e]) => {
       if (!e.isIntersecting) return;
       io.disconnect();
-      doc.getPage(num).then((p: any) => pageBlocks(p)).then((b: PageBlock[]) => {
+      doc.getPage(num).then((p: any) => pageBlocks(p)).then(async (b: PageBlock[]) => {
+        if (!b.length) { const o = await getOcr(hash, num); if (o) b = ocrBlocks(o); } // a scanned page that has been read
         if (!blockCache.has(doc)) blockCache.set(doc, new Map());
         blockCache.get(doc)!.set(num, b);
         setBlocks(b);

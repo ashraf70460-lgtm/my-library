@@ -58,6 +58,7 @@ export interface Book extends Base {
   pdfView?: 'page' | 'text'; // remembered PDF display for this book
   pdfRotate?: number; // 0 | 90 | 180 | 270
   archived?: boolean; // hidden from the main shelves, never deleted
+  ocr?: { pages: number; total: number; finished?: boolean }; // text recognised on scanned pages
   archivedAt?: number;
   originalLanguage?: string; // language the work was first written in
   pubCountry?: string; // country of publication (country id)
