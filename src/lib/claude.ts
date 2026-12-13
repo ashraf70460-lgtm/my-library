@@ -28,6 +28,12 @@ export function useCap<T = any>(name: string, timeoutMs = 10000): Promise<T | nu
 }
 
 export async function askClaude(prompt: string, opts: { json?: boolean; onText?: (t: string) => void; tier?: 'quick' | 'default' | 'complex' } = {}): Promise<any> {
+  // outside Claude (e.g. on Vercel) use the app's own assistant endpoint
+  if (!isHostedByClaude()) {
+    const ai = await import('./ai');
+    if (opts.json) return ai.aiJson(prompt);
+    return ai.aiAsk({ instructions: '', messages: [{ role: 'user', content: prompt }], speed: opts.tier === 'quick' ? 'fast' : 'smart', onText: opts.onText });
+  }
   const sample = await useCap<any>('sample', 6000);
   if (!sample) throw new Error('unavailable');
   if (opts.json && sample.json) return sample.json(prompt, { modelTier: opts.tier ?? 'default' });

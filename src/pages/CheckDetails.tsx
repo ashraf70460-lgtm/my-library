@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BadgeCheck, ChevronLeft, ChevronRight, Loader2, Search as SearchIcon, ArrowLeftRight, Wand2, FolderOpen, ExternalLink, CheckCircle2 } from 'lucide-react';
+import { Sparkles, BadgeCheck, ChevronLeft, ChevronRight, Loader2, Search as SearchIcon, ArrowLeftRight, Wand2, FolderOpen, ExternalLink, CheckCircle2 } from 'lucide-react';
 import { useStore, useT, useLang } from '../store';
 import { Button, Card, Chip, Field } from '../components/ui';
 import { BookCover } from '../components/books';
 import { countries, countryName } from '../lib/world';
 import { genreDefs, genreLabel } from '../lib/genres';
-import { searchOpenLibrary } from '../lib/net';
+import { searchOpenLibrary, askClaudeForBook } from '../lib/net';
+import { aiAvailable, aiErrorKey } from '../lib/ai';
 import { queueFor, inMode, cleanTitle, countryForAuthor, sameFolderUnchecked, sameAuthorNoCountry, confirmBook, type CheckMode } from '../lib/check';
 import type { Book } from '../types';
 
@@ -64,6 +65,21 @@ function CheckCard({ book, mode, lang, onDone, onSkip, onBack }: { book: Book; m
   const [language, setLanguage] = useState(book.language || '');
   const [cq, setCq] = useState('');
   const [ol, setOl] = useState<'' | 'busy' | 'none' | 'error'>('');
+  const [ai, setAi] = useState<'' | 'busy' | 'done' | string>('');
+  const suggestAi = async () => {
+    setAi('busy');
+    try {
+      const r = await askClaudeForBook({ ...book, title, authors: split(authors), language: language || book.language }, lang);
+      const f = r.fields;
+      if (!Object.keys(f).length) { setAi(t('bd.noResults')); return; }
+      if (f.title) setTitle(f.title);
+      if (f.authors?.length) setAuthors(f.authors.join('، '));
+      if (f.countries?.length) setCs([...new Set([...cs, ...f.countries])]);
+      if (f.genres?.length) setGs([...new Set([...gs, ...f.genres])]);
+      if (f.language) setLanguage(f.language);
+      setAi('done');
+    } catch (e) { setAi(t(aiErrorKey(e))); }
+  };
   const [offers, setOffers] = useState<{ folder?: { name: string; books: Book[] }; country?: { id: string; name: string; books: Book[] } } | null>(null);
   const Next = lang === 'ar' ? ChevronLeft : ChevronRight;
   const Prev = lang === 'ar' ? ChevronRight : ChevronLeft;
@@ -200,6 +216,9 @@ function CheckCard({ book, mode, lang, onDone, onSkip, onBack }: { book: Book; m
 
         <div className="mb-4 flex flex-wrap items-center gap-2">
           <Button type="button" size="sm" variant="ghost" disabled={ol === 'busy'} onClick={lookUp}>{ol === 'busy' ? <Loader2 size={14} className="animate-spin" /> : <SearchIcon size={14} />}{t('chk.lookUp')}</Button>
+          {aiAvailable() && <Button type="button" size="sm" variant="ghost" disabled={ai === 'busy'} onClick={suggestAi}>{ai === 'busy' ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}{t('chk.aiSuggest')}</Button>}
+          {ai === 'done' && <span className="text-sm text-[#b07a2a]">{t('chk.aiNote')}</span>}
+          {ai && ai !== 'busy' && ai !== 'done' && <span className="text-sm text-wine">{ai}</span>}
           {ol === 'none' && <span className="text-sm text-muted">{t('bd.noResults')}</span>}
           {ol === 'error' && <span className="text-sm text-wine">{t('chk.lookUpFail')}</span>}
         </div>

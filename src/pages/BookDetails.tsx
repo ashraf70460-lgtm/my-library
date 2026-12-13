@@ -10,7 +10,8 @@ import { hasFile, saveCover, loadFile } from '../lib/storage';
 import { shrinkImage } from '../lib/parse';
 import { searchOpenLibrary, askClaudeForBook, type Suggestion } from '../lib/net';
 import { isHostedByClaude, saveFile } from '../lib/claude';
-const inClaude = isHostedByClaude();
+import { aiAvailable, aiErrorKey } from '../lib/ai';
+const inClaude = aiAvailable(); // AI is on: inside Claude, or on Vercel with the library passcode
 import { fmtDate, fmtDuration, fmtNum } from '../i18n';
 import { useCloud, cloudSupported, enqueueUpload, downloadBook, removeFromCloud, markCoverDirty } from '../lib/cloud';
 import { CloudProgress } from '../components/CloudCard';
@@ -262,7 +263,7 @@ function Enrich({ book, onClose }: { book: Book; onClose: () => void }) {
       if (src === 'ol') { const r = await searchOpenLibrary(book); setRes(r); if (!r.length) setErr(t('bd.noResults')); }
       else { const r = await askClaudeForBook(book, lang); if (!Object.keys(r.fields).length) setErr(t('bd.noResults')); else setRes([r]); }
     } catch (e: any) {
-      setErr(e?.message === 'unavailable' ? t('ai.unavailable') : e instanceof TypeError && isHostedByClaude() ? t('imp.netBlocked') : `${t('ai.failed')} ${e?.message || ''}`);
+      setErr(src === 'ai' ? t(aiErrorKey(e)) : e?.message === 'unavailable' ? t('ai.unavailable') : e instanceof TypeError && isHostedByClaude() ? t('imp.netBlocked') : `${t('ai.failed')} ${e?.message || ''}`);
     } finally { setBusy(''); }
   };
   const apply = async (sg: Suggestion, field?: string) => {

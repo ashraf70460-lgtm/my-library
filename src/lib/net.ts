@@ -1,6 +1,6 @@
+import { aiJson } from './ai';
 import type { Book } from '../types';
 import { shrinkImage } from './parse';
-import { askClaude } from './claude';
 import { countries } from './world';
 import { genreDefs } from './genres';
 import { lsGet, lsSet } from './storage';
@@ -54,7 +54,7 @@ export async function askClaudeForBook(book: Book, lang: 'en' | 'ar'): Promise<S
 Book as stored: ${JSON.stringify({ title: book.title, authors: book.authors, language: book.language, year: book.year, publisher: book.publisher, fileName: book.fileName })}
 Return an object with these keys (use null when you are not confident — never guess an ISBN):
 {"title": string|null (the usual published title in the book's own language), "originalTitle": string|null, "authors": string[]|null (full names, in the book's language), "translator": string|null, "publisher": string|null, "year": string|null (first publication year), "language": "ar"|"en"|other ISO 639-1|null, "countries": string[] (literary origin, choose ids only from: ${countries.map((c) => c.id + '=' + c.en).join(', ')}), "genres": string[] (choose ids only from: ${genreDefs.map((g) => g.id).join(', ')}), "tags": string[] (up to 4 themes, written in ${lang === 'ar' ? 'Arabic' : 'English'}), "description": string|null (2–3 neutral sentences about the book, written in ${lang === 'ar' ? 'Arabic' : 'English'}, no quotations)}`;
-  const r = await askClaude(prompt, { json: true });
+  const r = await aiJson(prompt);
   const f: Partial<Book> = {};
   if (r && typeof r === 'object') {
     for (const k of ['title', 'originalTitle', 'translator', 'publisher', 'year', 'language', 'description'] as const) if (typeof r[k] === 'string' && r[k].trim()) (f as any)[k] = r[k].trim();

@@ -2,7 +2,7 @@ import { useEffect, useState, lazy, Suspense } from 'react';
 import {
   Home, Library, BookOpen, Feather, Globe2, Shapes, Layers, NotebookPen, Highlighter, BarChart3, Compass, Download, Settings as SettingsIcon,
   Search as SearchIcon, MoreHorizontal, Languages, ArrowLeft, ArrowRight, Bell, X, Moon, Sun, Pin, Heart, Flag, Map as MapIcon, RefreshCw,
-  BadgeCheck,
+  BadgeCheck, Sparkles,
 } from 'lucide-react';
 import { useStore, useT, useLang, useCollections, useSessions } from './store';
 import { Logo, Toasts, IconButton } from './components/ui';
@@ -43,6 +43,7 @@ let started = false;
 const Reader = lazy(() => import('./reader/Reader'));
 const WorldMapPage = lazy(() => import('./pages/WorldMap'));
 const CheckDetailsPage = lazy(() => import('./pages/CheckDetails'));
+const AskLibraryPage = lazy(() => import('./pages/AskLibrary'));
 import { useOcr, stopOcr } from './lib/ocr';
 
 /** Small progress pill while a book's text is being recognised (it keeps going after the book is closed). */
@@ -62,7 +63,7 @@ function OcrPill() {
 export const NAV = [
   { name: 'home', icon: Home }, { name: 'books', icon: Library }, { name: 'continue', icon: BookOpen }, { name: 'favorites', icon: Heart },
   { name: 'collections', icon: Layers }, { name: 'authors', icon: Feather },
-  { name: 'world', icon: Globe2 }, { name: 'countries', icon: Flag }, { name: 'map', icon: MapIcon }, { name: 'genres', icon: Shapes }, { name: 'discover', icon: Compass },
+  { name: 'world', icon: Globe2 }, { name: 'countries', icon: Flag }, { name: 'map', icon: MapIcon }, { name: 'genres', icon: Shapes }, { name: 'discover', icon: Compass }, { name: 'ask', icon: Sparkles },
   { name: 'journal', icon: NotebookPen }, { name: 'notes', icon: Highlighter }, { name: 'stats', icon: BarChart3 },
   { name: 'import', icon: Download }, { name: 'check', icon: BadgeCheck }, { name: 'settings', icon: SettingsIcon },
 ] as const;
@@ -70,7 +71,7 @@ export const NAV = [
 /** Sidebar groups (every section stays; they are just arranged under small headings). */
 export const NAV_GROUPS: { id: string; items: string[] }[] = [
   { id: 'library', items: ['home', 'books', 'continue', 'favorites', 'collections', 'authors'] },
-  { id: 'explore', items: ['world', 'countries', 'map', 'genres', 'discover'] },
+  { id: 'explore', items: ['world', 'countries', 'map', 'genres', 'discover', 'ask'] },
   { id: 'reading', items: ['journal', 'notes', 'stats'] },
   { id: 'tools', items: ['import', 'check', 'settings'] },
 ];
@@ -167,6 +168,7 @@ export default function App() {
       case 'stats': return <StatsPage />;
       case 'discover': return <DiscoverPage />;
       case 'import': return <ImportPage />;
+      case 'ask': return <Suspense fallback={<div className="text-muted">{t('loading')}</div>}><AskLibraryPage /></Suspense>;
       case 'check': return <Suspense fallback={<div className="text-muted">{t('loading')}</div>}><CheckDetailsPage /></Suspense>;
       case 'settings': return <SettingsPage />;
       case 'book': return <BookPage id={r.id!} />;

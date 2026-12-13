@@ -6,6 +6,7 @@ import { BookCover, Shelf } from '../components/books';
 import { countryName, countryById } from '../lib/world';
 import { Monogram } from './Authors';
 import { askClaude, isHostedByClaude } from '../lib/claude';
+import { aiAvailable } from '../lib/ai';
 import { genreLabel } from '../lib/genres';
 import { BooksToAdd, OnlineRecs, Wishlist } from '../components/Recommendations';
 import { explain } from '../lib/why';
@@ -121,7 +122,7 @@ export default function DiscoverPage() {
           </div>
         </div>
       )}
-      {isHostedByClaude() && <AskClaude />}
+      {aiAvailable() && <AskClaude />}
       <div className="mb-4 flex items-center gap-3"><span className="rounded-full bg-forest px-3 py-1 text-xs font-semibold text-ivory">{t('disc.inLibrary')}</span><span className="h-px flex-1 bg-line" /></div>
       {shelves.filter((x) => x.key.startsWith('ex') || x.key === 'sim').map((x) => (
         <section key={x.key} className="mb-10"><SectionHeader title={x.title} sub={x.sub} action={x.action} /><Shelf books={x.books} reasons={Object.fromEntries(x.books.map((b) => [b.id, x.reason(b)]))} /></section>
