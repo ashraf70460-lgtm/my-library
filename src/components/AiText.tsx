@@ -13,7 +13,7 @@ export function AiText({ text, onPage, onChapter, bookLabel, onBook }: {
 }) {
   const inline = (s: string, key: string): ReactNode[] => {
     const out: ReactNode[] = [];
-    const re = /\[\[b:([\w-]+)\]\]|\[(?:p\.?|ص\.?|صفحة)\s*([\d٠-٩]+)(?:\s*[-–]\s*[\d٠-٩]+)?\]|\[(?:ch\.?|ف\.?|فصل)\s*([\d٠-٩]+)\]|\*\*([^*]+)\*\*/g;
+    const re = /\[\[b:([\w-]+)\]\]|\[(?:p\.?|ص\.?|صفحة)\s*([\d٠-٩]+)(?:\s*[-–]\s*[\d٠-٩]+)?\]|\[(?:ch\.?|ف\.?|فصل)\s*([\d٠-٩]+)\]|\*\*([^*]+)\*\*|\*([^*\n]+)\*/g;
     let last = 0, m: RegExpExecArray | null, i = 0;
     const num = (x: string) => Number(x.replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))));
     while ((m = re.exec(s))) {
@@ -29,6 +29,7 @@ export function AiText({ text, onPage, onChapter, bookLabel, onBook }: {
         const c = num(m[3]);
         out.push(onChapter ? <button key={k} type="button" onClick={() => onChapter(c)} className="mx-0.5 inline rounded px-1 text-[0.85em] underline decoration-dotted underline-offset-2 opacity-80 hover:opacity-100">{m[0]}</button> : m[0]);
       } else if (m[4]) out.push(<strong key={k}>{m[4]}</strong>);
+      else if (m[5]) out.push(<em key={k}>{m[5]}</em>);
       last = m.index + m[0].length;
     }
     if (last < s.length) out.push(s.slice(last));
