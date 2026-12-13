@@ -2,6 +2,7 @@ import { useEffect, useState, lazy, Suspense } from 'react';
 import {
   Home, Library, BookOpen, Feather, Globe2, Shapes, Layers, NotebookPen, Highlighter, BarChart3, Compass, Download, Settings as SettingsIcon,
   Search as SearchIcon, MoreHorizontal, Languages, ArrowLeft, ArrowRight, Bell, X, Moon, Sun, Pin, Heart, Flag, Map as MapIcon, RefreshCw,
+  BadgeCheck,
 } from 'lucide-react';
 import { useStore, useT, useLang, useCollections, useSessions } from './store';
 import { Logo, Toasts, IconButton } from './components/ui';
@@ -41,13 +42,14 @@ import Onboarding from './pages/Onboarding';
 let started = false;
 const Reader = lazy(() => import('./reader/Reader'));
 const WorldMapPage = lazy(() => import('./pages/WorldMap'));
+const CheckDetailsPage = lazy(() => import('./pages/CheckDetails'));
 
 export const NAV = [
   { name: 'home', icon: Home }, { name: 'books', icon: Library }, { name: 'continue', icon: BookOpen }, { name: 'favorites', icon: Heart },
   { name: 'collections', icon: Layers }, { name: 'authors', icon: Feather },
   { name: 'world', icon: Globe2 }, { name: 'countries', icon: Flag }, { name: 'map', icon: MapIcon }, { name: 'genres', icon: Shapes }, { name: 'discover', icon: Compass },
   { name: 'journal', icon: NotebookPen }, { name: 'notes', icon: Highlighter }, { name: 'stats', icon: BarChart3 },
-  { name: 'import', icon: Download }, { name: 'settings', icon: SettingsIcon },
+  { name: 'import', icon: Download }, { name: 'check', icon: BadgeCheck }, { name: 'settings', icon: SettingsIcon },
 ] as const;
 
 /** Sidebar groups (every section stays; they are just arranged under small headings). */
@@ -55,7 +57,7 @@ export const NAV_GROUPS: { id: string; items: string[] }[] = [
   { id: 'library', items: ['home', 'books', 'continue', 'favorites', 'collections', 'authors'] },
   { id: 'explore', items: ['world', 'countries', 'map', 'genres', 'discover'] },
   { id: 'reading', items: ['journal', 'notes', 'stats'] },
-  { id: 'tools', items: ['import', 'settings'] },
+  { id: 'tools', items: ['import', 'check', 'settings'] },
 ];
 
 const parentOf: Record<string, string> = { author: 'authors', country: 'world', genre: 'genres', tag: 'genres', collection: 'collections', book: 'books', search: '' };
@@ -150,6 +152,7 @@ export default function App() {
       case 'stats': return <StatsPage />;
       case 'discover': return <DiscoverPage />;
       case 'import': return <ImportPage />;
+      case 'check': return <Suspense fallback={<div className="text-muted">{t('loading')}</div>}><CheckDetailsPage /></Suspense>;
       case 'settings': return <SettingsPage />;
       case 'book': return <BookPage id={r.id!} />;
       case 'search': return <SearchPage initial={r.q} />;
