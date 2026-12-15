@@ -118,6 +118,25 @@ export async function joinGroups(groups: DupeGroup[]): Promise<number> {
 }
 
 /** Runs on its own (start, restore, sync): joins identical files, and same title + author + same size. */
+/** A short fingerprint of the book list; the start-up check is skipped when nothing changed since last time. */
+function librarySig() {
+  let n = 0, latest = 0;
+  for (const b of Object.values(useStore.getState().books)) { if (b.deleted) continue; n++; if ((b.updatedAt || 0) > latest) latest = b.updatedAt || 0; }
+  return `${n}:${latest}`;
+}
+/** Start-up version: waits until the device is idle and skips the work if the library has not changed. */
+export function autoJoinWhenIdle(onJoined: (n: number) => void) {
+  const run = async () => {
+    const sig = librarySig();
+    if (lsGet<string>('ml-dupes-sig', '') === sig) return;
+    const n = await autoJoin();
+    lsSet('ml-dupes-sig', librarySig());
+    if (n) onJoined(n);
+  };
+  const ric = (window as any).requestIdleCallback as undefined | ((cb: () => void, o?: { timeout: number }) => void);
+  setTimeout(() => (ric ? ric(() => { run().catch(() => {}); }, { timeout: 20000 }) : run().catch(() => {})), 8000);
+}
+
 export async function autoJoin(): Promise<number> {
   const local = new Set((await allKeys('files')).map(String));
   // different files are only joined on their own when both are on this device (a second import here);

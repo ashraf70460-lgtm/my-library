@@ -1,7 +1,6 @@
 // Cloud shelf: share books and reading data between your devices through the app's own
 // Vercel deployment (private Blob storage + /api/cloud). Not available inside the Claude-hosted page.
 import { create } from 'zustand';
-import { upload } from '@vercel/blob/client';
 import { useStore, onLocalChange } from '../store';
 import { RECORD_KINDS, type RecordKind, lsGet, lsSet, loadFile, saveFile, hasFile, loadCover, saveCover, allKeys } from './storage';
 import { isHostedByClaude } from './claude';
@@ -72,11 +71,12 @@ export async function pullCloud() {
     const remote: Record<string, Record<string, any>> = await (await api('state')).json();
     const st = useStore.getState();
     applying = true;
+    let changed = 0;
     for (const kind of RECORD_KINDS) {
       const rmap = remote[kind] || {};
       const lmap: Record<string, any> = (st as any)[kind];
       const newer = Object.values(rmap).filter((r: any) => !lmap[r.id] || (r.updatedAt || 0) > (lmap[r.id].updatedAt || 0));
-      useStore.getState().applyRemote(kind, newer);
+      if (newer.length) { changed += newer.length; useStore.getState().applyRemote(kind, newer); }
       for (const r of Object.values(lmap)) {
         const rr = rmap[r.id];
         if (!rr || (r.updatedAt || 0) > (rr.updatedAt || 0)) dirty.set(`${kind}/${r.id}`, { kind, id: r.id });
@@ -87,7 +87,7 @@ export async function pullCloud() {
     await flushCloud();
     useCloud.setState({ status: 'on', lastSync: Date.now() });
     // two devices may have added the same book file separately: join those entries (nothing is deleted)
-    import('./devices').then((m) => m.mergeSameFileRecords()).then((n) => { if (n) flushCloud(); }).catch(() => {});
+    if (changed) import('./devices').then((m) => m.mergeSameFileRecords()).then((n) => { if (n) flushCloud(); }).catch(() => {});
   } catch (e: any) {
     applying = false;
     useCloud.setState({ status: 'error', error: String(e?.message || e) });
@@ -216,6 +216,7 @@ async function runUploads() {
 async function uploadBook(b: Book) {
   const file = await loadFile(b.fileHash);
   if (!file) throw new Error('file not on this device');
+  const { upload } = await import('@vercel/blob/client'); // loaded only when a book is uploaded
   await upload(`library/books/${b.fileHash}`, file, {
     access: 'private',
     handleUploadUrl: '/api/cloud?op=upload',

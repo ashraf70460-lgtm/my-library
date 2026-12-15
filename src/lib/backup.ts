@@ -1,4 +1,5 @@
-import JSZip from 'jszip';
+import type JSZipT from 'jszip';
+const loadZip = async () => (await import('jszip')).default;
 import { useStore } from '../store';
 import { RECORD_KINDS, loadFile, saveFile as storeFile, saveCover, loadCover, putMany, clearAll, get, put } from './storage';
 import { countryName } from './world';
@@ -57,7 +58,7 @@ export function exportNotesMd(): string {
 
 export async function fullBackupZip(onProgress?: (p: number) => void): Promise<Blob> {
   const s = useStore.getState();
-  const zip = new JSZip();
+  const zip = new (await loadZip())();
   zip.file('library.json', exportJson());
   const books = Object.values(s.books).filter((b) => !b.deleted);
   const seen = new Set<string>();
@@ -82,10 +83,10 @@ function fingerprint(str: string) { let h = 2166136261; for (let i = 0; i < str.
 /** Restore one backup file (or one part of a multi-part backup). A part that was already restored here is skipped. */
 export async function restoreBackup(file: File, onProgress?: (done: number, total: number) => void, opts: { again?: boolean } = {}): Promise<RestoreResult> {
   let data: any;
-  let zip: JSZip | null = null;
+  let zip: JSZipT | null = null;
   let jsonText: string;
   if (/\.zip$/i.test(file.name)) {
-    zip = await JSZip.loadAsync(file);
+    zip = await (await loadZip()).loadAsync(file);
     const lj = zip.file('library.json');
     if (!lj) throw new Error('Not a My Library backup');
     jsonText = await lj.async('string');

@@ -1,6 +1,10 @@
-import JSZip from 'jszip';
-import DOMPurify from 'dompurify';
-import { marked } from 'marked';
+// heavy helpers load on first use, so they don't slow down opening the app
+let JSZip: any, DOMPurify: any, marked: any;
+async function parseDeps() {
+  if (JSZip) return;
+  const [z, d, m] = await Promise.all([import('jszip'), import('dompurify'), import('marked')]);
+  JSZip = z.default; DOMPurify = d.default; marked = m.marked;
+}
 import type { Book, BookFormat, TocItem } from '../types';
 import { normalizeGenre } from './genres';
 import { getPdfjs, openPdf } from './pdf';
@@ -102,6 +106,7 @@ const q = (el: Element | Document, local: string) => Array.from(el.getElementsBy
 const first = (el: Element | Document, local: string) => q(el, local)[0]?.textContent?.trim() || undefined;
 
 async function openEpub(blob: Blob, withContent: boolean) {
+  await parseDeps();
   const zip = await JSZip.loadAsync(blob);
   const containerXml = await zip.file('META-INF/container.xml')?.async('string');
   const opfPath = containerXml?.match(/full-path="([^"]+)"/)?.[1] ?? Object.keys(zip.files).find((f) => f.endsWith('.opf'));
@@ -263,6 +268,7 @@ function fb2ToHtml(el: Element, binaries: Map<string, string>): string {
 function escapeHtml(s: string) { return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!)); }
 
 async function openFb2(blob: Blob) {
+  await parseDeps();
   const raw = decodeText(await blob.arrayBuffer());
   const doc = new DOMParser().parseFromString(raw, 'application/xml');
   const binaries = new Map<string, string>();
@@ -365,6 +371,7 @@ export async function shrinkImage(blob: Blob, w = 360): Promise<string> {
 
 // ---------- Public API ----------
 export async function extractMetadata(file: Blob, fileName: string): Promise<ParsedMeta> {
+  await parseDeps();
   const fmt = SUPPORTED[extOf(fileName)];
   const guess = guessFromFileName(fileName);
   const base: Partial<Book> = { format: fmt, title: guess.title, authors: guess.author ? [guess.author] : [] };
@@ -408,6 +415,7 @@ function stripEmpty<T extends object>(o: T): Partial<T> {
 }
 
 async function openFlowFromText(file: Blob, fileName: string, fmt: BookFormat) {
+  await parseDeps();
   const guess = guessFromFileName(fileName).title;
   if (fmt === 'docx') {
     const mammoth: any = await import('mammoth');
@@ -483,6 +491,7 @@ export async function pdfOutline(doc: any): Promise<TocItem[]> {
 
 /** Load a reflowable book's content for reading. */
 export async function openFlow(file: Blob, book: Book): Promise<FlowContent> {
+  await parseDeps();
   if (book.format === 'epub') {
     const r = await openEpub(file, true);
     return { kind: 'flow', chapters: r.chapters, toc: r.toc.length ? r.toc : r.chapters.map((c, i) => ({ label: c.title || `${i + 1}`, chapter: i })), cleanup: r.cleanup };

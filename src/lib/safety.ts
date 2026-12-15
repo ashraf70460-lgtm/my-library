@@ -1,6 +1,7 @@
 // Reliability tools: automatic verified snapshots of all records, error log, integrity check,
 // import history and split full backups that fit in a tablet's memory.
-import JSZip from 'jszip';
+import type JSZipT from 'jszip';
+const loadZip = async () => (await import('jszip')).default;
 import { useStore } from '../store';
 import { RECORD_KINDS, get, put, del, hasFile, allKeys, loadFile, loadCover, storageEstimate, isPersisted } from './storage';
 import { exportJson } from './backup';
@@ -104,7 +105,7 @@ export async function fullBackupParts(onPart: (blob: Blob, index: number, total:
   const json = exportJson();
   let files = 0, bytes = 0, allOk = true, done = 0;
   for (let g = 0; g < groups.length; g++) {
-    const zip = new JSZip();
+    const zip = new (await loadZip())();
     zip.file('library.json', json);
     for (const it of groups[g]) {
       const f = await loadFile(it.hash);

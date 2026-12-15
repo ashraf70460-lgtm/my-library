@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { BookOpen, Download, Flame, Link2, Library, RefreshCw, Quote, Sparkles, BookPlus, CheckCircle2, Clock, PenLine, Heart, Feather, Flag, Globe2, Hourglass, Layers, Map as MapIcon } from 'lucide-react';
 import { useStore, useT, useLang, useBooks, useSessions, useAnnotations, useCollections } from '../store';
 import { countryById, countries as allCountries } from '../lib/world';
@@ -24,6 +24,14 @@ const PROMPTS: { en: string; ar: string }[] = [
   { en: 'Read a few pages aloud today. Notice what the sound of the sentences adds.', ar: 'اقرأ بضع صفحات بصوت مسموع اليوم، ولاحظ ما يضيفه صوت الجمل.' },
 ];
 
+/** True on wide screens (the side column is shown); follows window resizing and tablet rotation. */
+function useWide() {
+  const q = '(min-width: 1280px)';
+  const [wide, setWide] = useState(() => window.matchMedia(q).matches);
+  useEffect(() => { const m = window.matchMedia(q); const h = () => setWide(m.matches); m.addEventListener('change', h); return () => m.removeEventListener('change', h); }, []);
+  return wide;
+}
+
 export default function HomePage() {
   const s = useStore();
   const t = useT();
@@ -40,6 +48,10 @@ export default function HomePage() {
   const doneYear = books.filter((b) => b.status === 'completed' && b.completedAt && new Date(b.completedAt).getFullYear() === year).length;
   const recent = useMemo(() => [...books].sort((a, b) => b.addedAt - a.addedAt).slice(0, 14), [books]);
   const recommended = useMemo(() => recommend(books), [books]);
+  const wide = useWide();
+  // the top of the page is drawn first; the sections further down follow a moment later
+  const [rest, setRest] = useState(false);
+  useEffect(() => { const ric = (window as any).requestIdleCallback; const id = ric ? ric(() => setRest(true), { timeout: 700 }) : setTimeout(() => setRest(true), 120); return () => (ric ? (window as any).cancelIdleCallback(id) : clearTimeout(id)); }, []);
 
   if (!allBooks.length) {
     return (
@@ -84,7 +96,7 @@ export default function HomePage() {
           )}
         </section>
 
-        <section className="mb-10 xl:hidden"><DailyCard goal={goal} today={today} streak={st.current} week={week} maxW={maxW} unit={unit} /></section>
+        {!wide && <section className="mb-10"><DailyCard goal={goal} today={today} streak={st.current} week={week} maxW={maxW} unit={unit} /></section>}
 
         <section className="mb-10">
           <SectionHeader title={t('home.recommended')} />
@@ -96,18 +108,19 @@ export default function HomePage() {
           <Shelf books={recent} />
         </section>
 
-        <LibraryAtAGlance books={books} sessions={sessions} />
-        <MoreShelves books={books} />
-
-        <section className="mb-10 xl:hidden"><Inspiration /></section>
-        <section className="xl:hidden"><Activity /></section>
+        {rest && <>
+          <LibraryAtAGlance books={books} sessions={sessions} />
+          <MoreShelves books={books} />
+          {!wide && <><section className="mb-10"><Inspiration /></section><section><Activity /></section></>}
+        </>}
       </div>
 
-      <aside className="hidden flex-col gap-6 xl:flex">
-        <DailyCard goal={goal} today={today} streak={st.current} week={week} maxW={maxW} unit={unit} />
-        <Inspiration />
-        <Activity />
-      </aside>
+      {wide && (
+        <aside className="flex flex-col gap-6">
+          <DailyCard goal={goal} today={today} streak={st.current} week={week} maxW={maxW} unit={unit} />
+          {rest && <><Inspiration /><Activity /></>}
+        </aside>
+      )}
     </div>
   );
 }
@@ -298,24 +311,26 @@ function Activity() {
   const sessions = useSessions();
   const ann = useAnnotations();
   const events = useMemo(() => {
-    const ev: { ts: number; icon: React.ReactNode; text: string; book?: Book }[] = [];
+    // light entries first (no icons, no text) so a big library sorts quickly; only the 9 shown get built
+    type Ev = { ts: number; k: 'added' | 'completed' | 'favorited' | 'session' | 'note'; book: Book; sec?: number };
+    const ev: Ev[] = [];
     for (const b of books) {
-      ev.push({ ts: b.addedAt, icon: <BookPlus size={14} />, text: t('act.added'), book: b });
-      if (b.completedAt) ev.push({ ts: b.completedAt, icon: <CheckCircle2 size={14} />, text: t('act.completed'), book: b });
-      if (b.favorite && b.favoritedAt) ev.push({ ts: b.favoritedAt, icon: <Heart size={14} />, text: t('act.favorited'), book: b });
+      ev.push({ ts: b.addedAt, k: 'added', book: b });
+      if (b.completedAt) ev.push({ ts: b.completedAt, k: 'completed', book: b });
+      if (b.favorite && b.favoritedAt) ev.push({ ts: b.favoritedAt, k: 'favorited', book: b });
     }
-    for (const x of sessions) if (s.books[x.bookId]) ev.push({ ts: x.end, icon: <Clock size={14} />, text: `${t('act.session')} · ${Math.max(1, Math.round(x.seconds / 60))} ${t('min')}`, book: s.books[x.bookId] });
-    for (const a of ann) if (a.note && s.books[a.bookId]) ev.push({ ts: a.createdAt, icon: <PenLine size={14} />, text: t('act.note'), book: s.books[a.bookId] });
-    // collapse bulk imports
+    for (const x of sessions) { const b = s.books[x.bookId]; if (b) ev.push({ ts: x.end, k: 'session', book: b, sec: x.seconds }); }
+    for (const a of ann) { const b = s.books[a.bookId]; if (a.note && b) ev.push({ ts: a.createdAt, k: 'note', book: b }); }
     ev.sort((a, b) => b.ts - a.ts);
-    const out: typeof ev = [];
+    const out: Ev[] = [];
     for (const e of ev) {
       const prev = out[out.length - 1];
-      if (prev && prev.text === e.text && e.text === t('act.added') && Math.abs(prev.ts - e.ts) < 120000) continue;
+      if (prev && prev.k === 'added' && e.k === 'added' && Math.abs(prev.ts - e.ts) < 120000) continue; // collapse bulk imports
       out.push(e);
       if (out.length >= 9) break;
     }
-    return out;
+    const icon = { added: <BookPlus size={14} />, completed: <CheckCircle2 size={14} />, favorited: <Heart size={14} />, session: <Clock size={14} />, note: <PenLine size={14} /> };
+    return out.map((e) => ({ ts: e.ts, book: e.book, icon: icon[e.k], text: e.k === 'session' ? `${t('act.session')} · ${Math.max(1, Math.round((e.sec || 0) / 60))} ${t('min')}` : t('act.' + e.k) }));
   }, [books, sessions, ann, lang]);
   return (
     <Card>

@@ -458,14 +458,25 @@ export function translate(lang: Lang, key: string, vars?: Record<string, string 
   return s;
 }
 
+// Formatters are slow to create, so each one is made once and reused (thousands of numbers and dates on a big library).
+const numFmt: Record<string, Intl.NumberFormat> = {};
+const dateFmt = new Map<string, Intl.DateTimeFormat>();
 export function fmtNum(lang: Lang, v: string | number): string {
   if (typeof v !== 'number') return v;
-  return lang === 'ar' ? v.toLocaleString('ar-EG') : v.toLocaleString('en-US');
+  const loc = lang === 'ar' ? 'ar-EG' : 'en-US';
+  return (numFmt[loc] ||= new Intl.NumberFormat(loc)).format(v);
 }
 
-export function fmtDate(lang: Lang, ts: number | undefined, opts: Intl.DateTimeFormatOptions = { year: 'numeric', month: 'short', day: 'numeric' }) {
+const DATE_DEFAULT: Intl.DateTimeFormatOptions = { year: 'numeric', month: 'short', day: 'numeric' };
+export function fmtDate(lang: Lang, ts: number | undefined, opts: Intl.DateTimeFormatOptions = DATE_DEFAULT) {
   if (!ts) return '—';
-  try { return new Date(ts).toLocaleDateString(lang === 'ar' ? 'ar-EG' : 'en-GB', opts); } catch { return new Date(ts).toDateString(); }
+  const loc = lang === 'ar' ? 'ar-EG' : 'en-GB';
+  const key = loc + JSON.stringify(opts);
+  try {
+    let f = dateFmt.get(key);
+    if (!f) { f = new Intl.DateTimeFormat(loc, opts); dateFmt.set(key, f); }
+    return f.format(new Date(ts));
+  } catch { return new Date(ts).toDateString(); }
 }
 
 export function fmtDuration(lang: Lang, seconds: number) {

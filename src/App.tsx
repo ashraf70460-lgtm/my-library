@@ -22,22 +22,27 @@ import { requestPersist } from './lib/storage';
 installErrorLog();
 import { byDay, dayKey } from './lib/stats';
 import HomePage from './pages/Home';
-import BooksPage from './pages/Books';
-import { ContinuePage } from './pages/Continue';
-import { AuthorsPage, AuthorPage } from './pages/Authors';
-import { WorldPage, CountryPage, CountriesPage } from './pages/World';
-import FavoritesPage from './pages/Favorites';
-import { GenresPage, GenrePage } from './pages/Genres';
-import { CollectionsPage, CollectionPage } from './pages/Collections';
-import JournalPage from './pages/Journal';
-import NotesPage from './pages/Notes';
-import StatsPage from './pages/Stats';
-import DiscoverPage from './pages/Discover';
-import ImportPage from './pages/Import';
-import SettingsPage from './pages/Settings';
-import BookPage from './pages/BookDetails';
-import SearchPage from './pages/Search';
-import Onboarding from './pages/Onboarding';
+const BooksPage = lazy(() => import('./pages/Books'));
+const ContinuePage = lazy(() => import('./pages/Continue').then((m) => ({ default: m.ContinuePage })));
+const AuthorsPage = lazy(() => import('./pages/Authors').then((m) => ({ default: m.AuthorsPage })));
+const AuthorPage = lazy(() => import('./pages/Authors').then((m) => ({ default: m.AuthorPage })));
+const WorldPage = lazy(() => import('./pages/World').then((m) => ({ default: m.WorldPage })));
+const CountryPage = lazy(() => import('./pages/World').then((m) => ({ default: m.CountryPage })));
+const CountriesPage = lazy(() => import('./pages/World').then((m) => ({ default: m.CountriesPage })));
+const FavoritesPage = lazy(() => import('./pages/Favorites'));
+const GenresPage = lazy(() => import('./pages/Genres').then((m) => ({ default: m.GenresPage })));
+const GenrePage = lazy(() => import('./pages/Genres').then((m) => ({ default: m.GenrePage })));
+const CollectionsPage = lazy(() => import('./pages/Collections').then((m) => ({ default: m.CollectionsPage })));
+const CollectionPage = lazy(() => import('./pages/Collections').then((m) => ({ default: m.CollectionPage })));
+const JournalPage = lazy(() => import('./pages/Journal'));
+const NotesPage = lazy(() => import('./pages/Notes'));
+const StatsPage = lazy(() => import('./pages/Stats'));
+const DiscoverPage = lazy(() => import('./pages/Discover'));
+const ImportPage = lazy(() => import('./pages/Import'));
+const SettingsPage = lazy(() => import('./pages/Settings'));
+const BookPage = lazy(() => import('./pages/BookDetails'));
+const SearchPage = lazy(() => import('./pages/Search'));
+const Onboarding = lazy(() => import('./pages/Onboarding'));
 
 let started = false;
 const Reader = lazy(() => import('./reader/Reader'));
@@ -47,6 +52,46 @@ const AskLibraryPage = lazy(() => import('./pages/AskLibrary'));
 import { useOcr, stopOcr } from './lib/ocr';
 
 /** Small progress pill while a book's text is being recognised (it keeps going after the book is closed). */
+/** Shown for a moment while a page's code loads the first time. */
+function PageLoading() {
+  return <div className="flex justify-center py-16"><span className="h-6 w-6 animate-spin rounded-full border-2 border-forest/25 border-t-forest" /></div>;
+}
+
+/** A newer version was downloaded in the background: offer to switch to it (never reloads by itself, e.g. while reading). */
+function UpdatePill() {
+  const t = useT();
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    if (!('serviceWorker' in navigator) || !('caches' in window)) return;
+    // the saved copy for next time differs from the one running now → a newer version was downloaded
+    const main = () => [...document.scripts].map((x) => x.src.match(/assets\/index-[^/]+\.js/)?.[0]).find(Boolean);
+    const check = async () => {
+      try {
+        const saved = await (await caches.open('ml-shell')).match('./index.html');
+        const next = saved && (await saved.text()).match(/assets\/index-[^"']+\.js/)?.[0];
+        if (next && main() && next !== main()) setReady(true);
+      } catch { /* */ }
+    };
+    const h = (e: MessageEvent) => { if (e.data?.type === 'ml-update') check(); };
+    navigator.serviceWorker.addEventListener('message', h);
+    const ids = [setTimeout(check, 4000), setTimeout(check, 12000), setTimeout(check, 40000)];
+    return () => { navigator.serviceWorker.removeEventListener('message', h); ids.forEach(clearTimeout); };
+  }, []);
+  if (!ready) return null;
+  return (
+    <div className="fixed bottom-20 end-3 z-40 flex items-center gap-2 rounded-full border border-line bg-card px-3 py-1.5 text-xs shadow-md lg:bottom-4">
+      <span>{t('upd.ready')}</span>
+      <button type="button" className="rounded-full bg-forest px-2.5 py-1 text-ivory" onClick={() => location.reload()}>{t('upd.reload')}</button>
+      <button type="button" className="px-1 text-muted" onClick={() => setReady(false)} aria-label="×">×</button>
+    </div>
+  );
+}
+
+/** Run background work once the first screen is up and the device is idle, so opening the app stays quick. */
+function afterFirstScreen(fn: () => void, delay: number) {
+  setTimeout(() => { const ric = (window as any).requestIdleCallback; ric ? ric(fn, { timeout: 5000 }) : fn(); }, delay);
+}
+
 function OcrPill() {
   const job = useOcr((x) => x.job);
   const t = useT();
@@ -87,7 +132,7 @@ export default function App() {
   const sessions = useSessions();
   const pinned = useCollections().filter((c) => c.pinned);
 
-  useEffect(() => { if (started) return; started = true; s.init().then(() => { ensureRestorePoint().finally(() => { startSync(); startCloud(); requestPersist().catch(() => {}); setTimeout(() => autoSnapshot(), 4000); setTimeout(() => import('./lib/dupes').then((m) => m.autoJoin()).then((n) => { if (n) useStore.getState().toast(useStore.getState().t('dup.joinedN', { n })); }).catch(() => {}), 6000); startLinkedFolder((n) => useStore.getState().toast(useStore.getState().t('lf.found', { n }))).catch(() => {}); consumeShared().catch(() => {}); setInterval(() => autoSnapshot(), 30 * 60000); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') autoSnapshot(); }); }); }); }, []);
+  useEffect(() => { if (started) return; started = true; s.init().then(() => { ensureRestorePoint().finally(() => { startSync(); afterFirstScreen(() => startCloud(), 2500); requestPersist().catch(() => {}); setTimeout(() => { const ric = (window as any).requestIdleCallback; ric ? ric(() => autoSnapshot(), { timeout: 30000 }) : autoSnapshot(); }, 10000); import('./lib/dupes').then((m) => m.autoJoinWhenIdle((n) => useStore.getState().toast(useStore.getState().t('dup.joinedN', { n })))).catch(() => {}); startLinkedFolder((n) => useStore.getState().toast(useStore.getState().t('lf.found', { n }))).catch(() => {}); consumeShared().catch(() => {}); setInterval(() => autoSnapshot(), 30 * 60000); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') autoSnapshot(); }); }); }); }, []);
   useEffect(() => {
     const root = document.documentElement;
     root.lang = lang; root.dir = lang === 'ar' ? 'rtl' : 'ltr';
@@ -143,7 +188,7 @@ export default function App() {
   if (!s.ready) {
     return <div className="flex h-full items-center justify-center"><div className="flex flex-col items-center gap-3 text-muted"><Logo size={48} /><span>{t('loading')}</span></div></div>;
   }
-  if (!s.settings.onboarded) return <><Onboarding /><Toasts /></>;
+  if (!s.settings.onboarded) return <><Suspense fallback={<PageLoading />}><Onboarding /></Suspense><Toasts /></>;
 
   const r = s.route;
   const active = parentOf[r.name] ?? r.name;
@@ -245,7 +290,7 @@ export default function App() {
         )}
 
         <main id="main-scroll" className="scroll-thin relative flex-1 overflow-y-auto pb-24 lg:pb-10">
-          <div key={r.name + (r.id || '')} className="fade-in mx-auto w-full max-w-[1240px] px-4 py-6 sm:px-8 sm:py-8"><OldCopyBanner />{page}</div>
+          <div key={r.name + (r.id || '')} className="fade-in mx-auto w-full max-w-[1240px] px-4 py-6 sm:px-8 sm:py-8"><OldCopyBanner /><Suspense fallback={<PageLoading />}>{page}</Suspense></div>
         </main>
 
         {/* Bottom nav (phones/tablets) */}
@@ -289,7 +334,7 @@ export default function App() {
       </div>
 
       {s.readerBookId && <Suspense fallback={<div className="fixed inset-0 z-[70] flex items-center justify-center bg-ivory">{t('loading')}</div>}><Reader key={s.readerBookId} bookId={s.readerBookId} /></Suspense>}
-      <OcrPill /><Toasts />
+      <OcrPill /><UpdatePill /><Toasts />
     </div>
   );
 }
