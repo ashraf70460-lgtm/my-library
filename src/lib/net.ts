@@ -89,7 +89,7 @@ export async function tgCheck(token: string) {
   return me.username as string;
 }
 
-const BOOK_EXT = /\.(epub|pdf|txt|fb2|html?|md|mobi|azw3?)$/i;
+const BOOK_EXT = /\.(epub|pdf|txt|fb2|html?|md|docx)$/i; // only formats the app can open
 
 export async function tgFetch(token: string): Promise<TgState> {
   const s = tgState();

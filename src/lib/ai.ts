@@ -4,7 +4,7 @@ import { cloudConfig } from './cloud';
 import { askClaude, isHostedByClaude } from './claude';
 
 export interface AiMsg { role: 'user' | 'assistant'; content: string }
-export type AiError = 'no-passcode' | 'unauthorized' | 'not-configured' | 'offline' | 'failed';
+export type AiError = 'no-passcode' | 'unauthorized' | 'locked' | 'daily-limit' | 'not-configured' | 'offline' | 'failed';
 
 export const aiAvailable = () => isHostedByClaude() || !!cloudConfig().key;
 
@@ -30,6 +30,7 @@ export async function aiAsk(o: { instructions: string; context?: string; message
   } catch (e: any) { if (e?.name === 'AbortError') throw e; throw new AiFail('offline'); }
   if (r.status === 401) throw new AiFail('unauthorized');
   if (r.status === 503) throw new AiFail('not-configured');
+  if (r.status === 429) { const j: any = await r.json().catch(() => ({})); throw new AiFail(j?.error === 'daily-limit' ? 'daily-limit' : 'locked'); }
   if (!r.ok || !r.body) { const j: any = await r.json().catch(() => ({})); throw new AiFail('failed', j?.error); }
   const rd = r.body.getReader(); const dec = new TextDecoder();
   let text = '';

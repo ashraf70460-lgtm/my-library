@@ -28,7 +28,7 @@ export const useDevices = create<{ syncing: boolean; report: SyncReport | null }
 
 async function api(op: string, init: RequestInit = {}) {
   const r = await fetch(`/api/cloud?op=${op}`, { ...init, headers: { 'x-library-key': cloudConfig().key, 'Content-Type': 'application/json' } });
-  if (!r.ok) throw new Error(r.status === 401 ? 'unauthorized' : 'HTTP ' + r.status);
+  if (!r.ok) throw new Error(r.status === 401 ? 'unauthorized' : r.status === 429 ? 'locked' : 'HTTP ' + r.status);
   return r.json();
 }
 

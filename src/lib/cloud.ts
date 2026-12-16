@@ -32,6 +32,7 @@ let applying = false;
 async function api(op: string, init: RequestInit = {}, extra = '') {
   const r = await fetch(`/api/cloud?op=${op}${extra}`, { ...init, headers: { ...headers(), ...(init.headers || {}) } });
   if (r.status === 401) { const j = await r.json().catch(() => ({})); throw new Error(j?.configured === false ? 'not-configured' : 'unauthorized'); }
+  if (r.status === 429) throw new Error('locked');
   if (!r.ok) throw new Error((await r.json().catch(() => ({})))?.error || 'HTTP ' + r.status);
   return r;
 }
@@ -58,7 +59,7 @@ export async function startCloud(): Promise<boolean> {
     await pullCloud();
     return true;
   } catch (e: any) {
-    useCloud.setState({ status: 'error', error: e?.message === 'unauthorized' || e?.message === 'not-configured' ? e.message : navigator.onLine ? String(e?.message || e) : 'offline' });
+    useCloud.setState({ status: 'error', error: e?.message === 'unauthorized' || e?.message === 'not-configured' || e?.message === 'locked' ? e.message : navigator.onLine ? String(e?.message || e) : 'offline' });
     return false;
   }
 }

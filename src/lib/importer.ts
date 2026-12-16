@@ -8,6 +8,9 @@ import { extractMetadata, extOf, hashBlob, SUPPORTED, UNSUPPORTED, CHARS_PER_PAG
 import { matchCountryFromName } from './world';
 import { genreDefs } from './genres';
 
+/** A folder name made comparable with the Quran folder names: no brackets, numbers or punctuation, single spaces. */
+const folderKey = (s: string) => s.toLowerCase().replace(/\p{M}+/gu, '').replace(/\(.*?\)|\[.*?\]/g, ' ').replace(/[^\p{L}\s]+/gu, ' ').replace(/\s+/g, ' ').trim();
+
 export type ImportStatus = 'waiting' | 'reading' | 'done' | 'duplicate' | 'failed' | 'unsupported' | 'relinked';
 export interface ImportItem { key: string; name: string; path: string; size: number; status: ImportStatus; bookId?: string; error?: string }
 
@@ -115,14 +118,14 @@ async function importOne(file: Blob, name: string, path: string, hash: string): 
   let quran = false, folderAuthor = false, folderGenre = false;
   if (prefs.folderRules && segs.length) {
     const newNames = splitList(prefs.newFolderNames);
-    const quranNames = splitList(prefs.quranFolderNames);
+    const quranNames = splitList(prefs.quranFolderNames).map(folderKey);
     const doneNames = splitList(prefs.finishedFolderNames ?? 'finished, read, done, مقروء, مقروءة, تمت قراءته, منتهي, انتهيت');
     let authorSeg: string | undefined;
     segs.forEach((seg, i) => {
       const s = seg.trim().toLowerCase();
       if (newNames.includes(s)) { book.status = 'want'; return; }
       if (doneNames.includes(s)) { book.status = 'completed'; book.progress = 1; return; } // no finish date: the real date is unknown
-      if (quranNames.some((qn) => s === qn || s.includes(qn))) { quran = true; return; }
+      if (quranNames.includes(folderKey(s))) { quran = true; return; } // the whole name, so "علوم القرآن" or "Quran stories" are not taken for the Quran itself
       const country = matchCountryFromName(seg);
       if (country) { if (prefs.categoryFromFolder && !book.countries.includes(country)) book.countries.push(country); return; }
       const genre = genreDefs.find((g) => g.en.toLowerCase() === s || g.ar === seg.trim() || (g.ar.length > 3 && seg.includes(g.ar)));

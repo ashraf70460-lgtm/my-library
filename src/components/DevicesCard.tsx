@@ -52,7 +52,7 @@ export function DevicesCard() {
             <Button variant="primary" disabled={syncing} onClick={() => syncNow()}>{syncing ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} />}{t('dev.sync')}</Button>
             {report && !syncing && <span className="text-xs text-muted">{t('dev.last', { d: fmtDate(lang, report.at) })}</span>}
           </div>
-          {report?.error && <p className="mb-2 text-sm text-wine">{report.error === 'unauthorized' ? t('dev.errKey') : report.error === 'offline' ? t('dev.errOffline') : t('dev.errOther')}</p>}
+          {report?.error && <p className="mb-2 text-sm text-wine">{report.error === 'unauthorized' ? t('dev.errKey') : report.error === 'locked' ? t('cloud.locked') : report.error === 'offline' ? t('dev.errOffline') : t('dev.errOther')}</p>}
           {report && !report.error && (
             <div className="space-y-4">
               {report.merged > 0 && <p className="text-sm text-forest">{t('dev.merged', { n: report.merged })}</p>}

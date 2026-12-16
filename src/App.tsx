@@ -347,7 +347,7 @@ function HeaderSync() {
     <IconButton label={t('dev.sync')} onClick={async () => {
       const r = await syncNow();
       const st = useStore.getState();
-      if (r.error) { st.toast(r.error === 'unauthorized' ? t('dev.errKey') : r.error === 'offline' ? t('dev.errOffline') : t('dev.errOther')); return; }
+      if (r.error) { st.toast(r.error === 'unauthorized' ? t('dev.errKey') : r.error === 'locked' ? t('cloud.locked') : r.error === 'offline' ? t('dev.errOffline') : t('dev.errOther')); return; }
       const diff = r.rows.reduce((n, x) => n + x.missingHere.length + x.missingThere.length, 0);
       if (diff) { st.toast(t('dev.toastDiff', { n: diff })); st.navigate({ name: 'settings' }); }
       else st.toast(r.rows.length ? t('dev.matched') : t('dev.toastSynced'));

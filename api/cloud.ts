@@ -1,29 +1,11 @@
 // My Library cloud shelf: private Vercel Blob storage shared by your devices, protected by LIBRARY_PASSCODE.
 import { get, put, del, list } from '@vercel/blob';
 import { handleUpload, type HandleUploadBody } from '@vercel/blob/client';
+import { json, readJson, updateJson, checkKey, authFailure } from './_shared.js';
 
 const ROOT = 'library';
 const STATE = `${ROOT}/state.json`;
 const KINDS = ['books', 'annotations', 'sessions', 'journal', 'collections', 'authors', 'challenges', 'wishlist'];
-
-const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store' } });
-const digit = (c: string) => { const a = '٠١٢٣٤٥٦٧٨٩'.indexOf(c); if (a >= 0) return String(a); const f = '۰۱۲۳۴۵۶۷۸۹'.indexOf(c); return f >= 0 ? String(f) : c; };
-const clean = (s: string | null | undefined) => [...(s || '')].map(digit).join('').toUpperCase().replace(/[^A-Z0-9]/g, '');
-
-function authorized(key: string | null | undefined) {
-  const expected = clean(process.env.LIBRARY_PASSCODE);
-  const given = clean(key);
-  if (!expected || given.length !== expected.length) return false;
-  let diff = 0;
-  for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ given.charCodeAt(i);
-  return diff === 0;
-}
-
-async function readJson(pathname: string): Promise<any> {
-  const r = await get(pathname, { access: 'private', useCache: false });
-  if (!r || r.statusCode !== 200) return null;
-  return JSON.parse(await new Response(r.stream).text());
-}
 
 const safeHash = (h: string | null) => (h && /^[a-zA-Z0-9]{6,80}$/.test(h) ? h : null);
 
@@ -37,7 +19,7 @@ async function handler(request: Request): Promise<Response> {
         body,
         request,
         onBeforeGenerateToken: async (pathname, clientPayload) => {
-          if (!authorized(clientPayload)) throw new Error('Wrong library passcode');
+          await checkKey(request, clientPayload);
           if (!/^library\/books\/[a-zA-Z0-9]{6,80}$/.test(pathname)) throw new Error('Invalid path');
           return { maximumSizeInBytes: 400 * 1024 * 1024, addRandomSuffix: false, allowOverwrite: true };
         },
@@ -46,10 +28,7 @@ async function handler(request: Request): Promise<Response> {
       return json(result);
     }
 
-    if (!authorized(request.headers.get('x-library-key'))) {
-      await new Promise((r) => setTimeout(r, 600));
-      return json({ error: 'unauthorized', configured: !!process.env.LIBRARY_PASSCODE }, 401);
-    }
+    await checkKey(request, request.headers.get('x-library-key'));
 
     switch (op) {
       case 'ping':
@@ -57,21 +36,25 @@ async function handler(request: Request): Promise<Response> {
 
       case 'state': {
         if (request.method === 'GET') return json((await readJson(STATE)) || {});
-        // merge incoming records (last write wins per record)
+        // merge incoming records (last write wins per record); the file is only replaced if no other
+        // device wrote it in the meantime, otherwise the merge is redone on the newer copy
         const incoming = (await request.json()) as Record<string, any[]>;
-        const state: Record<string, Record<string, any>> = (await readJson(STATE)) || {};
         let changed = 0;
-        for (const kind of KINDS) {
-          const recs = incoming[kind];
-          if (!Array.isArray(recs)) continue;
-          const map = (state[kind] ||= {});
-          for (const r of recs) {
-            if (!r || typeof r.id !== 'string') continue;
-            const cur = map[r.id];
-            if (!cur || (r.updatedAt || 0) >= (cur.updatedAt || 0)) { map[r.id] = r; changed++; }
+        await updateJson<Record<string, Record<string, any>>>(STATE, (cur) => {
+          const state = cur || {};
+          changed = 0;
+          for (const kind of KINDS) {
+            const recs = incoming[kind];
+            if (!Array.isArray(recs)) continue;
+            const map = (state[kind] ||= {});
+            for (const r of recs) {
+              if (!r || typeof r.id !== 'string') continue;
+              const was = map[r.id];
+              if (!was || (r.updatedAt || 0) >= (was.updatedAt || 0)) { map[r.id] = r; changed++; }
+            }
           }
-        }
-        if (changed) await put(STATE, JSON.stringify(state), { access: 'private', addRandomSuffix: false, allowOverwrite: true, contentType: 'application/json' });
+          return changed ? state : false;
+        });
         return json({ ok: true, changed });
       }
 
@@ -81,9 +64,11 @@ async function handler(request: Request): Promise<Response> {
         const path = `${ROOT}/covers/${n}.json`;
         if (request.method === 'GET') return json((await readJson(path)) || {});
         const incoming = (await request.json()) as Record<string, string | null>;
-        const cur: Record<string, string> = (await readJson(path)) || {};
-        for (const [id, v] of Object.entries(incoming)) { if (v) cur[id] = v; else delete cur[id]; }
-        await put(path, JSON.stringify(cur), { access: 'private', addRandomSuffix: false, allowOverwrite: true, contentType: 'application/json' });
+        await updateJson<Record<string, string>>(path, (was) => {
+          const cur = was || {};
+          for (const [id, v] of Object.entries(incoming)) { if (v) cur[id] = v; else delete cur[id]; }
+          return cur;
+        });
         return json({ ok: true });
       }
 
@@ -123,6 +108,11 @@ async function handler(request: Request): Promise<Response> {
     }
     return json({ error: 'unknown op' }, 400);
   } catch (e: any) {
+    const denied = authFailure(e);
+    if (denied) return denied;
+    // handleUpload may pass on only the message of a lockout or a wrong passcode
+    if (e?.message === 'locked') return json({ error: 'locked' }, 429);
+    if (e?.message === 'unauthorized') return json({ error: 'unauthorized', configured: !!process.env.LIBRARY_PASSCODE }, 401);
     return json({ error: String(e?.message || e) }, 500);
   }
 }

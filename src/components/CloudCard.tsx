@@ -33,7 +33,7 @@ export function CloudCard() {
           <Button variant="primary" disabled={!key.trim() || busy || c.status === 'connecting'} onClick={async () => { setBusy(true); await connectCloud(key, mode); setBusy(false); }}>
             {c.status === 'connecting' ? <Loader2 size={16} className="animate-spin" /> : <Cloud size={16} />}{t('cloud.connect')}
           </Button>
-          {c.status === 'error' && <p className="mt-3 text-sm text-wine">{c.error === 'not-configured' ? t('cloud.notHere') : c.error === 'unauthorized' ? t('cloud.wrongKey') : c.error === 'offline' ? t('cloud.offline') : `${t('cloud.failed')} ${c.error || ''}`}</p>}
+          {c.status === 'error' && <p className="mt-3 text-sm text-wine">{c.error === 'not-configured' ? t('cloud.notHere') : c.error === 'unauthorized' ? t('cloud.wrongKey') : c.error === 'locked' ? t('cloud.locked') : c.error === 'offline' ? t('cloud.offline') : `${t('cloud.failed')} ${c.error || ''}`}</p>}
         </>
       ) : (
         <>

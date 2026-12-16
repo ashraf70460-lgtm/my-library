@@ -6,7 +6,7 @@ import { allKeys, lsGet, lsSet } from './storage';
 import { norm } from './filter';
 import { takeSnapshot } from './safety';
 
-/** same-file: identical file (same fingerprint). likely: same title and author, file size within 1%. similar: same title and author only. */
+/** same-file: identical file (same fingerprint). likely: same title, volume number and named author, file size within 1%. similar: same title, author not contradicting (review only). */
 export type DupeLevel = 'same-file' | 'likely' | 'similar';
 export interface DupeGroup { key: string; level: DupeLevel; books: Book[]; keepId: string }
 
@@ -26,6 +26,17 @@ export function authorKey(b: Pick<Book, 'authors'>): string {
 const sameSize = (a: Book, b: Book) =>
   a.fileSize > 0 && b.fileSize > 0 && Math.abs(a.fileSize - b.fileSize) / Math.max(a.fileSize, b.fileSize) <= 0.01;
 const authorsAgree = (a: Book, b: Book) => { const x = authorKey(a), y = authorKey(b); return !x || !y || x === y || x.includes(y) || y.includes(x); };
+/** Both books name an author and the names agree (a missing author is not enough to be sure). */
+const authorsMatch = (a: Book, b: Book) => !!authorKey(a) && !!authorKey(b) && authorsAgree(a, b);
+const toDigits = (s: string) => s.replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)));
+/** A trailing number in brackets, e.g. "History of Egypt (2)". It can be a volume, so books whose numbers differ are never joined on their own. */
+export function volumeOf(t: string): string {
+  const s = toDigits(String(t || '')).replace(/\.(pdf|epub|docx?|txt|html?)$/i, '').trim();
+  const m = s.match(/\(\s*(\d+)\s*\)\s*$/);
+  return m ? String(Number(m[1])) : '';
+}
+/** Safe to treat as the same book without asking: same volume number (or none), both authors named and agreeing, same size. */
+const sureCopy = (a: Book, b: Book) => volumeOf(a.title) === volumeOf(b.title) && authorsMatch(a, b) && sameSize(a, b);
 
 const IGNORE_KEY = 'ml-dupes-ignored';
 const groupKey = (books: Book[]) => books.map((b) => b.id).sort().join('|');
@@ -68,7 +79,8 @@ export async function findDuplicates(): Promise<DupeGroup[]> {
       if (cl.length < 2) continue;
       const key = groupKey(cl);
       if (ignored.has(key)) continue;
-      const level: DupeLevel = cl.every((b) => sameSize(cl[0], b)) ? 'likely' : 'similar';
+      // "likely" groups may be joined on their own, so they must be sure; anything else is only shown for review
+      const level: DupeLevel = cl.every((b) => sureCopy(cl[0], b)) ? 'likely' : 'similar';
       out.push({ key, level, books: cl, keepId: pickKeep(cl, local).id });
     }
   }
@@ -151,5 +163,5 @@ export async function findLikelyCopy(candidate: Book): Promise<Book | undefined>
   const k = titleKey(candidate.title);
   if (k.length < 2) return;
   const local = new Set((await allKeys('files')).map(String));
-  return Object.values(useStore.getState().books).find((b) => !b.deleted && local.has(b.fileHash) && titleKey(b.title) === k && authorsAgree(b, candidate) && sameSize(b, candidate));
+  return Object.values(useStore.getState().books).find((b) => !b.deleted && local.has(b.fileHash) && titleKey(b.title) === k && sureCopy(b, candidate));
 }
