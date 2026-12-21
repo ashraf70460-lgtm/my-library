@@ -6,6 +6,7 @@ import { get, put, loadFile } from './storage';
 import { openPdf } from './pdf';
 import { useStore } from '../store';
 import { logError } from './safety';
+import { textQuality } from './textQuality';
 
 export type Box = [number, number, number, number]; // x, y, w, h as fractions of the page
 export interface OcrWord { t: string; b: Box }
@@ -29,11 +30,13 @@ export const ocrText = (o: OcrPage) => {
 };
 
 /** True when a PDF page has (almost) no text of its own, i.e. it is a picture of a page. */
+/** Also true when the page's text is broken (garbled font codes or letters spaced apart), so it gets recognised too. */
 export async function pageIsScanned(page: any): Promise<boolean> {
   try {
-    const tc = await page.getTextContent();
-    const chars = (tc.items as any[]).reduce((n, i) => n + (typeof i.str === 'string' ? i.str.replace(/\s/g, '').length : 0), 0);
-    return chars < 12;
+    // judge the text as the reader joins it (letters stored one by one are joined back into words there)
+    const { pageBlocks } = await import('./pdftext');
+    const text = (await pageBlocks(page)).map((b) => b.text).join(' ');
+    return textQuality(text) !== 'ok';
   } catch { return true; }
 }
 

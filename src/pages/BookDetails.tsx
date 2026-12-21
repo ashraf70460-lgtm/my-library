@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Cloud, CloudDownload, CloudUpload, BookOpen, CheckCircle2, Heart, FolderPlus, Edit3, Share2, Sparkles, Trash2, Search as SearchIcon, AlertTriangle, PenLine, Loader2, Archive, FileDown, BadgeCheck } from 'lucide-react';
+import { Cloud, CloudDownload, CloudUpload, BookOpen, CheckCircle2, Heart, FolderPlus, Edit3, Share2, Sparkles, Trash2, Search as SearchIcon, AlertTriangle, PenLine, Loader2, Archive, FileDown, BadgeCheck, Headphones } from 'lucide-react';
 import { useStore, useT, useLang, useAnnotations, useSessions, uid } from '../store';
 import { Button, Card, ConfirmDialog, EmptyState, Field, Modal, ProgressBar, SectionHeader, Stars, TagInput, Watermark } from '../components/ui';
 import { BookCover, STATUSES, AddToCollection, invalidateCover, statusDot } from '../components/books';
@@ -116,6 +116,7 @@ export default function BookPage({ id }: { id: string }) {
           ) : <div className="mt-4 flex items-start gap-2 rounded-xl bg-wine/10 p-3 text-sm text-wine"><AlertTriangle size={18} className="shrink-0" />{book.cloud && cloudSupported() ? t('cloud.connectToGet') : t('bd.noFile')}</div>)}
           <div className="mt-6 flex flex-wrap gap-2">
             <Button variant="primary" disabled={!fileOk} onClick={() => s.openReader(id)}><BookOpen size={18} />{book.progress > 0 && book.progress < 1 ? t('bd.continue') : t('bd.read')}</Button>
+            <Button variant="primary" className="!bg-[#2b4a6b] hover:!bg-[#2b4a6b]/90" disabled={!fileOk} onClick={() => s.navigate({ name: 'listen', id })}><Headphones size={18} />{book.listen?.at ? t('abk.continueListening') : t('abk.listen')}</Button>
             {book.status !== 'completed' && <Button onClick={() => { s.setStatus(id, 'completed'); s.toast(t('toast.statusChanged')); }}><CheckCircle2 size={18} />{t('bd.markDone')}</Button>}
             <Button variant="outline" onClick={() => s.updateBook(id, { favorite: !book.favorite })}><Heart size={18} className={book.favorite ? 'fill-wine text-wine' : ''} />{book.favorite ? t('bd.unfav') : t('bd.fav')}</Button>
             <Button variant="outline" onClick={() => setCol(true)}><FolderPlus size={18} />{t('col.addTo')}</Button>

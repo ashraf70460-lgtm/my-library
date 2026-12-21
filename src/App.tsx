@@ -2,7 +2,7 @@ import { useEffect, useState, lazy, Suspense } from 'react';
 import {
   Home, Library, BookOpen, Feather, Globe2, Shapes, Layers, NotebookPen, Highlighter, BarChart3, Compass, Download, Settings as SettingsIcon,
   Search as SearchIcon, MoreHorizontal, Languages, ArrowLeft, ArrowRight, Bell, X, Moon, Sun, Pin, Heart, Flag, Map as MapIcon, RefreshCw,
-  BadgeCheck, Sparkles,
+  BadgeCheck, Sparkles, Headphones,
 } from 'lucide-react';
 import { useStore, useT, useLang, useCollections, useSessions } from './store';
 import { Logo, Toasts, IconButton } from './components/ui';
@@ -49,6 +49,9 @@ const Reader = lazy(() => import('./reader/Reader'));
 const WorldMapPage = lazy(() => import('./pages/WorldMap'));
 const CheckDetailsPage = lazy(() => import('./pages/CheckDetails'));
 const AskLibraryPage = lazy(() => import('./pages/AskLibrary'));
+const ListenPage = lazy(() => import('./pages/Listen'));
+const AudioLibraryPage = lazy(() => import('./pages/AudioLibrary'));
+import { MiniPlayer } from './components/MiniPlayer';
 import { useOcr, stopOcr } from './lib/ocr';
 
 /** Small progress pill while a book's text is being recognised (it keeps going after the book is closed). */
@@ -106,7 +109,7 @@ function OcrPill() {
 }
 
 export const NAV = [
-  { name: 'home', icon: Home }, { name: 'books', icon: Library }, { name: 'continue', icon: BookOpen }, { name: 'favorites', icon: Heart },
+  { name: 'home', icon: Home }, { name: 'books', icon: Library }, { name: 'continue', icon: BookOpen }, { name: 'audio', icon: Headphones }, { name: 'favorites', icon: Heart },
   { name: 'collections', icon: Layers }, { name: 'authors', icon: Feather },
   { name: 'world', icon: Globe2 }, { name: 'countries', icon: Flag }, { name: 'map', icon: MapIcon }, { name: 'genres', icon: Shapes }, { name: 'discover', icon: Compass }, { name: 'ask', icon: Sparkles },
   { name: 'journal', icon: NotebookPen }, { name: 'notes', icon: Highlighter }, { name: 'stats', icon: BarChart3 },
@@ -115,7 +118,7 @@ export const NAV = [
 
 /** Sidebar groups (every section stays; they are just arranged under small headings). */
 export const NAV_GROUPS: { id: string; items: string[] }[] = [
-  { id: 'library', items: ['home', 'books', 'continue', 'favorites', 'collections', 'authors'] },
+  { id: 'library', items: ['home', 'books', 'continue', 'audio', 'favorites', 'collections', 'authors'] },
   { id: 'explore', items: ['world', 'countries', 'map', 'genres', 'discover', 'ask'] },
   { id: 'reading', items: ['journal', 'notes', 'stats'] },
   { id: 'tools', items: ['import', 'check', 'settings'] },
@@ -132,7 +135,7 @@ export default function App() {
   const sessions = useSessions();
   const pinned = useCollections().filter((c) => c.pinned);
 
-  useEffect(() => { if (started) return; started = true; s.init().then(() => { ensureRestorePoint().finally(() => { startSync(); afterFirstScreen(() => startCloud(), 2500); requestPersist().catch(() => {}); setTimeout(() => { const ric = (window as any).requestIdleCallback; ric ? ric(() => autoSnapshot(), { timeout: 30000 }) : autoSnapshot(); }, 10000); import('./lib/dupes').then((m) => m.autoJoinWhenIdle((n) => useStore.getState().toast(useStore.getState().t('dup.joinedN', { n })))).catch(() => {}); startLinkedFolder((n) => useStore.getState().toast(useStore.getState().t('lf.found', { n }))).catch(() => {}); consumeShared().catch(() => {}); setInterval(() => autoSnapshot(), 30 * 60000); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') autoSnapshot(); }); }); }); }, []);
+  useEffect(() => { if (started) return; started = true; s.init().then(() => { ensureRestorePoint().finally(() => { startSync(); afterFirstScreen(() => startCloud(), 2500); afterFirstScreen(() => import('./lib/audio/audiobook').then((m) => m.resumeAudioJob()).catch(() => {}), 6000); requestPersist().catch(() => {}); setTimeout(() => { const ric = (window as any).requestIdleCallback; ric ? ric(() => autoSnapshot(), { timeout: 30000 }) : autoSnapshot(); }, 10000); import('./lib/dupes').then((m) => m.autoJoinWhenIdle((n) => useStore.getState().toast(useStore.getState().t('dup.joinedN', { n })))).catch(() => {}); startLinkedFolder((n) => useStore.getState().toast(useStore.getState().t('lf.found', { n }))).catch(() => {}); consumeShared().catch(() => {}); setInterval(() => autoSnapshot(), 30 * 60000); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') autoSnapshot(); }); }); }); }, []);
   useEffect(() => {
     const root = document.documentElement;
     root.lang = lang; root.dir = lang === 'ar' ? 'rtl' : 'ltr';
@@ -213,6 +216,8 @@ export default function App() {
       case 'stats': return <StatsPage />;
       case 'discover': return <DiscoverPage />;
       case 'import': return <ImportPage />;
+      case 'listen': return <ListenPage key={r.id} />;
+      case 'audio': return <AudioLibraryPage />;
       case 'ask': return <Suspense fallback={<div className="text-muted">{t('loading')}</div>}><AskLibraryPage /></Suspense>;
       case 'check': return <Suspense fallback={<div className="text-muted">{t('loading')}</div>}><CheckDetailsPage /></Suspense>;
       case 'settings': return <SettingsPage />;
@@ -334,7 +339,7 @@ export default function App() {
       </div>
 
       {s.readerBookId && <Suspense fallback={<div className="fixed inset-0 z-[70] flex items-center justify-center bg-ivory">{t('loading')}</div>}><Reader key={s.readerBookId} bookId={s.readerBookId} /></Suspense>}
-      <OcrPill /><UpdatePill /><Toasts />
+      <MiniPlayer /><OcrPill /><UpdatePill /><Toasts />
     </div>
   );
 }

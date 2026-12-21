@@ -59,6 +59,8 @@ export interface Book extends Base {
   pdfRotate?: number; // 0 | 90 | 180 | 270
   archived?: boolean; // hidden from the main shelves, never deleted
   ocr?: { pages: number; total: number; finished?: boolean }; // text recognised on scanned pages
+  audio?: AudioSettings; // how this book is narrated (kept per book, synced)
+  listen?: ListenPos;    // listening progress, separate from reading progress
   archivedAt?: number;
   originalLanguage?: string; // language the work was first written in
   pubCountry?: string; // country of publication (country id)
@@ -215,3 +217,15 @@ export interface WishItem extends Base {
   note?: string;
   addedAt: number;
 }
+
+/** Narration settings for one book's audiobook. */
+export interface AudioSettings {
+  voice: string;
+  mode: 'single' | 'expressive';      // one steady narrator, or the same narrator with feeling
+  quality: 'standard' | 'high';       // Gemini Flash-Lite or Flash
+  preset: 'story' | 'calm' | 'academic' | 'bright';
+  pace: 'relaxed' | 'normal' | 'brisk';
+  pron?: { from: string; to: string }[]; // say "to" wherever the book has "from"
+  marks?: { ch: number; t: number; at: number; note?: string }[]; // listening bookmarks
+}
+export interface ListenPos { ch: number; t: number; at: number; seconds?: number }
