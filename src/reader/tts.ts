@@ -1,6 +1,7 @@
 // Read-aloud using the device's own voices (Web Speech API). Works offline where the OS has voices.
 import { create } from 'zustand';
 import { lsGet, lsSet } from '../lib/storage';
+import { speechText } from '../lib/speech';
 
 export interface TtsSource {
   units: number; // chapters or pages
@@ -8,6 +9,7 @@ export interface TtsSource {
   onSentence: (unit: number, start: number, end: number) => void;
   onUnitChange: (unit: number) => void;
   lang: string; // 'ar' | 'en' | ...
+  prep?: (sentence: string) => string; // how a sentence is said (numbers, symbols, your pronunciation list)
 }
 
 interface TtsState { status: 'idle' | 'playing' | 'paused'; rate: number; pitch: number; voices: Record<string, string>; supported: boolean; error?: string }
@@ -30,16 +32,14 @@ export function onVoicesChanged(cb: () => void) {
   return () => speechSynthesis.removeEventListener('voiceschanged', cb);
 }
 
+// words ending in "." that do not end a sentence
+const ABBR = /^(?:dr|mr|mrs|ms|prof|st|sr|jr|vs|etc|e\.g|i\.e|no|nos|p|pp|fig|figs|ch|vol|approx|cf|al|[A-Za-z]|د|أ\.د|ق\.م|ص|ج|ط|م|هـ)$/i;
 export function splitSentences(text: string): { start: number; end: number }[] {
   const out: { start: number; end: number }[] = [];
-  const re = /[^.!?؟…\n]+(?:[.!?؟…]+["'»”)\]]*|\n|$)/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(text))) {
-    if (!m[0].length) { re.lastIndex++; continue; }
-    let s = m.index, e = m.index + m[0].length;
+  const push = (s: number, e: number) => {
     while (s < e && /\s/.test(text[s])) s++;
     while (e > s && /\s/.test(text[e - 1])) e--;
-    if (e - s < 1 || !/[\p{L}\p{N}]/u.test(text.slice(s, e))) continue;
+    if (e - s < 1 || !/[\p{L}\p{N}]/u.test(text.slice(s, e))) return;
     // break very long sentences at commas so voices don't stall
     while (e - s > 260) {
       const slice = text.slice(s, s + 260);
@@ -48,8 +48,24 @@ export function splitSentences(text: string): { start: number; end: number }[] {
       out.push({ start: s, end: at });
       s = at; while (s < e && /\s/.test(text[s])) s++;
     }
-    out.push({ start: s, end: e });
+    if (e > s) out.push({ start: s, end: e });
+  };
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '\n') { push(start, i); start = i + 1; continue; }
+    if (!/[.!?؟…]/.test(c)) continue;
+    let j = i;
+    while (j + 1 < text.length && /[.!?؟…"'»”)\]]/.test(text[j + 1])) j++;
+    const next = text[j + 1];
+    if (next !== undefined && !/\s/.test(next)) { i = j; continue; }          // 3.5, e.g., www.site — not an end
+    if (c === '.' && j === i) {
+      const word = /(\S+)$/.exec(text.slice(start, i))?.[1] || '';
+      if (ABBR.test(word.replace(/^[("«]+/, ''))) { i = j; continue; }       // Dr. / د. / ص.
+    }
+    push(start, j + 1); start = j + 1; i = j;
   }
+  push(start, text.length);
   return out;
 }
 
@@ -81,9 +97,12 @@ function speakNext(my: number) {
     return;
   }
   const s = sentences[idx];
-  const u = new SpeechSynthesisUtterance(text.slice(s.start, s.end));
   const st = useTts.getState();
   const lang = src.lang || 'en';
+  const raw = text.slice(s.start, s.end);
+  let said = raw;
+  try { said = src.prep ? src.prep(raw) : speechText(raw, lang); } catch { /* speak the sentence as written */ }
+  const u = new SpeechSynthesisUtterance(said || raw);
   const voices = listVoices(lang);
   const chosen = voices.find((v) => v.voiceURI === st.voices[lang.slice(0, 2)]) || voices[0];
   if (chosen) u.voice = chosen;

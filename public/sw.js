@@ -1,5 +1,5 @@
 // My Library service worker: lets the app open offline and load fast.
-const VERSION = 'ml-v25';
+const VERSION = 'ml-v26';
 // Two lasting caches: the page itself, and the app's files (each file name changes when its content changes).
 const SHELL = 'ml-shell';
 const ASSETS = 'ml-assets';

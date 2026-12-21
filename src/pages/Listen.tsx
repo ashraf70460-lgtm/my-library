@@ -8,6 +8,7 @@ import { fmtDate } from '../i18n';
 import { get, put } from '../lib/storage';
 import { audioText, type AudioText } from '../lib/audio/text';
 import ListenDevice from './ListenDevice';
+import { SpeechSettings } from '../components/SpeechSettings';
 import {
   settingsOf, settingsKey, styleFor, audioIndex, chapterStatus, startAudioJob, stopAudioJob, retryFailed, useAudioJob, deleteAudio,
   ttsStatus, ttsVoices, synth, secondsFor, usdFor, AudioFail, type TtsStatus,
@@ -354,7 +355,6 @@ function VoiceSetup({ book, set, lang, status, hasAudio }: { book: Book; set: Au
   const [voices, setVoices] = useState<{ builtIn: any[]; extra: any[] } | null>(null);
   const [busy, setBusy] = useState('');
   const [verr, setVerr] = useState('');
-  const [pf, setPf] = useState({ from: '', to: '' });
   useEffect(() => { ttsVoices(lang).then(setVoices).catch((e) => setVerr(e instanceof AudioFail ? t('abk.err.' + e.code) : String(e))); }, [lang]);
   const update = (patch: Partial<AudioSettings>) => s.updateBook(book.id, { audio: { ...set, ...patch } });
 
@@ -440,21 +440,7 @@ function VoiceSetup({ book, set, lang, status, hasAudio }: { book: Book; set: Au
         ) : null}
         <p className="mt-2 text-xs text-muted">{t(status?.freeTier ? 'abk.previewFree' : 'abk.previewCost')}</p>
       </Card>
-      <Card>
-        <h3 className="mb-1 font-semibold">{t('abk.pron')}</h3>
-        <p className="mb-3 text-sm text-muted">{t('abk.pronHint')}</p>
-        {(set.pron || []).map((r, i) => (
-          <div key={i} className="mb-1 flex items-center gap-2 text-sm" dir="auto">
-            <span className="rounded bg-paper px-2 py-0.5">{r.from}</span><span className="text-muted">→</span><span className="rounded bg-paper px-2 py-0.5">{r.to}</span>
-            <button type="button" className="ms-auto p-1 text-muted hover:text-wine" onClick={() => update({ pron: (set.pron || []).filter((_, k) => k !== i) })} aria-label={t('delete')}><X size={14} /></button>
-          </div>
-        ))}
-        <form className="mt-2 flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); if (pf.from.trim() && pf.to.trim()) { update({ pron: [...(set.pron || []), { from: pf.from.trim(), to: pf.to.trim() }] }); setPf({ from: '', to: '' }); } }}>
-          <input className="field !min-h-[38px] flex-1" dir="auto" placeholder={t('abk.pronFrom')} value={pf.from} onChange={(e) => setPf({ ...pf, from: e.target.value })} />
-          <input className="field !min-h-[38px] flex-1" dir="auto" placeholder={t('abk.pronTo')} value={pf.to} onChange={(e) => setPf({ ...pf, to: e.target.value })} />
-          <Button type="submit" size="sm"><Plus size={14} />{t('add')}</Button>
-        </form>
-      </Card>
+      <SpeechSettings book={book} lang={lang} />
     </div>
   );
 }

@@ -10,6 +10,7 @@ import { useDevice, deviceListen, devicePause, deviceResume, deviceSkip, deviceR
 import { useTts, listVoices, onVoicesChanged, setVoice, testVoice } from '../reader/tts';
 import { SPEEDS } from '../lib/audio/player';
 import { chTitle, listenToReading, readingPlace } from './Listen';
+import { SpeechSettings } from '../components/SpeechSettings';
 
 const errKey = (code: string) => (code === 'not-allowed' ? 'dvc.err.notAllowed' : code === 'network' ? 'dvc.err.network' : code === 'unsupported' ? 'dvc.unsupported' : 'dvc.err.engine');
 
@@ -101,6 +102,8 @@ export default function ListenDevice({ book, text }: { book: Book; text: AudioTe
         <p className="mt-2 text-xs text-muted">{t('dvc.found', { n: (typeof speechSynthesis !== 'undefined' ? speechSynthesis.getVoices().length : 0), a: voices.length })}</p>
         <p className="mt-1 text-xs text-muted">{t('dvc.voiceHint')}</p>
       </Card>
+
+      <SpeechSettings book={book} lang={lang} />
 
       <Card className="mb-5 !p-0">
         <ul className="divide-y divide-line">

@@ -205,6 +205,7 @@ export interface Settings {
   booksPerYear: number;
   weeklyGoal?: number; // minutes per week (0 = off)
   monthlyGoal?: number; // books per month (0 = off)
+  speech?: { numbers: boolean; symbols: boolean; abbreviations: boolean; spellCaps: boolean; dict: { from: string; to: string }[] }; // how text is read aloud
 }
 
 export interface WishItem extends Base {

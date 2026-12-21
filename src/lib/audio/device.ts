@@ -6,6 +6,7 @@ import { useStore } from '../../store';
 import type { AudioText } from './text';
 import { play as ttsPlay, pause as ttsPause, resume as ttsResume, stop as ttsStop, skip as ttsSkip, setRate as ttsRate, useTts, currentSource, type TtsSource } from '../../reader/tts';
 import { usePlayer, togglePlay } from './player';
+import { speechText } from '../speech';
 
 interface DevState { bookId: string | null; title: string; ch: number; seg: number; sentence: string; playing: boolean; sleepAt: number | null; sleepChapter: boolean; sleepMin: number | 'chapter' | null }
 export const useDevice = create<DevState>(() => ({ bookId: null, title: '', ch: 0, seg: 0, sentence: '', playing: false, sleepAt: null, sleepChapter: false, sleepMin: null }));
@@ -51,6 +52,7 @@ export async function deviceListen(book: Book, t: AudioText, ch: number, seg = 0
   source = {
     units: t.chapters.length,
     lang: t.lang === 'ar' ? 'ar' : 'en',
+    prep: (x) => speechText(x, t.lang, useStore.getState().books[book.id]?.audio?.pron || []),
     getText: (u) => chapterText(t, u).text,
     onSentence: (u, start, end) => {
       const tx = chapterText(t, u).text;

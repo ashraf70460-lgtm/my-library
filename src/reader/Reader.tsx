@@ -10,6 +10,7 @@ import { Appearance } from './Appearance';
 import { SoundPanel } from './SoundPanel';
 import { AskPanel } from './AskPanel';
 import { aiAvailable } from '../lib/ai';
+import { speechText } from '../lib/speech';
 import { useTts, play as ttsPlay, pause as ttsPause, resume as ttsResume, stop as ttsStop, skip as ttsSkip } from './tts';
 import { stopAll as ambientStop, useAmbient } from './ambient';
 import { cloudReady, downloadBook, useCloud } from '../lib/cloud';
@@ -59,10 +60,10 @@ export default function Reader({ bookId }: { bookId: string }) {
     if (!a) return;
     if (isPdf && pdf) {
       const start = (a.currentPage?.() || 1) - 1;
-      ttsPlay({ units: pdf.numPages, lang: bookLang, getText: (u) => a.pageText(u + 1), onSentence: (u) => { session.touch(); if ((a.currentPage?.() || 1) !== u + 1) a.gotoPage(u + 1); }, onUnitChange: () => {} }, start, 0);
+      ttsPlay({ units: pdf.numPages, lang: bookLang, prep: (x: string) => speechText(x, bookLang, book.audio?.pron || []), getText: (u) => a.pageText(u + 1), onSentence: (u) => { session.touch(); if ((a.currentPage?.() || 1) !== u + 1) a.gotoPage(u + 1); }, onUnitChange: () => {} }, start, 0);
     } else if (content) {
       const pos = a.currentOffset?.() || { chapter: loc.chapter, offset: 0 };
-      ttsPlay({ units: content.chapters.length, lang: bookLang, getText: (u) => content.chapters[u].text, onSentence: (u, st, en) => { session.touch(); a.ttsMark?.(u, st, en); }, onUnitChange: () => {} }, pos.chapter, pos.offset);
+      ttsPlay({ units: content.chapters.length, lang: bookLang, prep: (x: string) => speechText(x, bookLang, book.audio?.pron || []), getText: (u) => content.chapters[u].text, onSentence: (u, st, en) => { session.touch(); a.ttsMark?.(u, st, en); }, onUnitChange: () => {} }, pos.chapter, pos.offset);
     }
     setPanel(null);
   };

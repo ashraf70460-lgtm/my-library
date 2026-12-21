@@ -6,6 +6,7 @@ import { useStore } from '../../store';
 import { get, put, del, allKeys, lsGet, lsSet } from '../storage';
 import { cloudConfig } from '../cloud';
 import { audioText, fp, type AudioText } from './text';
+import { speechText } from '../speech';
 
 // Which voice service the app server uses (remembered from the last status check), and its default voices.
 type ProviderInfo = { provider: 'azure' | 'gemini'; defaults: { ar: string; en: string } };
@@ -40,7 +41,8 @@ export function styleFor(s: AudioSettings, lang: string): string {
     ? `Audiobook narration by ${who}, ${PACE[s.pace]}. Let the feeling follow the passage (suspense, sadness, excitement, calm), but keep the same narrator voice throughout and never act out separate characters.${tongue}`
     : `Audiobook narration by ${who}, ${PACE[s.pace]}. Keep one steady, consistent narrator voice and tone throughout, including dialogue.${tongue}`;
 }
-export const applyPron = (text: string, s: AudioSettings) => (s.pron || []).reduce((t, r) => (r.from ? t.split(r.from).join(r.to) : t), text);
+/** The passage as it should be said: your pronunciation list, abbreviations, numbers and symbols (see lib/speech). */
+export const applyPron = (text: string, s: AudioSettings, lang = 'ar') => speechText(text, lang, s.pron || []);
 
 // ---------- the voice server ----------
 export type AudioError = 'no-passcode' | 'unauthorized' | 'not-configured' | 'daily-limit' | 'monthly-limit' | 'provider-key' | 'provider-busy' | 'provider-failed' | 'offline' | 'failed' | 'locked';
@@ -235,7 +237,7 @@ async function run() {
         for (;;) {
           try {
             abort = new AbortController();
-            const r = await synth(applyPron(seg.text, s), s.voice, style, s.quality, abort.signal, s, t.lang);
+            const r = await synth(applyPron(seg.text, s, t.lang), s.voice, style, s.quality, abort.signal, s, t.lang);
             await saveSeg(book.id, j.sk, seg.h, r.blob, r.sec);
             const took = (performance.now() - started) / 1000;
             const c2 = useAudioJob.getState().job!;
