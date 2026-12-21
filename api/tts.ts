@@ -1,9 +1,12 @@
-// My Library voice server: turns a short passage of a book into speech with Google Gemini text-to-speech,
-// compresses it to MP3 and sends it back. Only devices with the library passcode can use it.
+// My Library voice server: turns a short passage of a book into speech, compresses it to MP3 and sends it back.
+// Only devices with the library passcode can use it.
 //
-// Env: GEMINI_API_KEY (from Google AI Studio), optional AUDIO_DAILY_LIMIT_USD (default 3),
-//      optional TTS_MODEL (default gemini-3.8-flash-lite-tts) and TTS_MODEL_HQ (default gemini-3.8-flash-tts).
-// The provider sits behind one small function (geminiSpeak) so another voice service can be added beside it later.
+// Two voice services sit behind the same endpoint; whichever key is present is used (Azure first):
+//  • Microsoft Azure Speech — AZURE_SPEECH_KEY + AZURE_SPEECH_REGION (e.g. uaenorth).
+//      AZURE_SPEECH_TIER = free (default; the F0 tier: 500,000 characters a month, never charged) or paid (S0).
+//      AZURE_TTS_USD_PER_M = price per million characters on the paid tier (default 16, an estimate — check your Azure price).
+//  • Google Gemini — GEMINI_API_KEY, optional TTS_MODEL / TTS_MODEL_HQ.
+// Shared: AUDIO_DAILY_LIMIT_USD (default 3).
 
 import { Mp3Encoder } from '@breezystack/lamejs';
 import { json, readJson, updateJson, checkKey, authFailure } from './_shared.js';
@@ -27,6 +30,10 @@ type Usage = { usd: number; calls: number; seconds: number };
 const spentToday = async () => ((await readJson(usagePath(today())).catch(() => null)) as Usage | null)?.usd || 0;
 const addSpending = (usd: number, seconds: number) =>
   updateJson<Usage>(usagePath(today()), (cur) => ({ usd: (cur?.usd || 0) + usd, calls: (cur?.calls || 0) + 1, seconds: (cur?.seconds || 0) + seconds })).catch(() => {});
+const monthPath = () => `library/auth/audio-usage/month-${new Date().toISOString().slice(0, 7)}.json`; // UTC month, as Azure counts
+type MonthUse = { chars: number };
+const monthChars = async () => ((await readJson(monthPath()).catch(() => null)) as MonthUse | null)?.chars || 0;
+const addMonthChars = (n: number) => updateJson<MonthUse>(monthPath(), (cur) => ({ chars: (cur?.chars || 0) + n })).catch(() => {});
 const costOf = (model: string, chars: number, seconds: number) => { const [pin, pout] = prices(model); return ((chars / 3) * pin + seconds * 25 * pout) / 1e6; };
 
 // ---------- voices ----------
@@ -116,19 +123,101 @@ async function geminiSpeak(model: string, text: string, voice: string, style: st
   return Buffer.from(b64, 'base64');
 }
 
+
+// ---------- Microsoft Azure Speech ----------
+const AZ_FREE_CHARS = 500_000;
+const azure = () => !!(process.env.AZURE_SPEECH_KEY && process.env.AZURE_SPEECH_REGION);
+const azFree = () => (process.env.AZURE_SPEECH_TIER || 'free').toLowerCase() !== 'paid';
+const azPerM = () => { const n = Number(process.env.AZURE_TTS_USD_PER_M); return Number.isFinite(n) && n >= 0 ? n : 16; };
+const azHost = () => process.env.AZURE_SPEECH_ENDPOINT || `https://${String(process.env.AZURE_SPEECH_REGION).trim().toLowerCase().replace(/\s+/g, '')}.tts.speech.microsoft.com`;
+const AZ_DEFAULTS = { ar: 'ar-SA-HamedNeural', en: 'en-US-AndrewNeural' };
+const AZ_MAIN: Record<string, string[]> = { ar: ['ar-SA', 'ar-EG'], en: ['en-US', 'en-GB'] };
+
+type AzVoice = { ShortName: string; LocalName?: string; DisplayName?: string; Gender?: string; Locale: string; LocaleName?: string; StyleList?: string[]; VoiceType?: string };
+let azVoiceCache: { at: number; list: AzVoice[] } | null = null;
+async function azVoices(): Promise<AzVoice[]> {
+  if (azVoiceCache && Date.now() - azVoiceCache.at < 6 * 3600_000) return azVoiceCache.list;
+  const r = await fetch(`${azHost()}/cognitiveservices/voices/list`, { headers: { 'Ocp-Apim-Subscription-Key': process.env.AZURE_SPEECH_KEY! } });
+  if (!r.ok) { const e: any = new Error(`Azure voices ${r.status}`); e.status = r.status; throw e; }
+  const list = ((await r.json()) as AzVoice[]).filter((v) => v && v.ShortName && /Neural/.test(v.VoiceType || 'Neural') && !/:|HD/.test(v.ShortName));
+  azVoiceCache = { at: Date.now(), list };
+  return list;
+}
+async function azVoiceList(lang: string) {
+  const pre = lang === 'ar' ? 'ar-' : 'en-';
+  const all = (await azVoices()).filter((v) => v.Locale.startsWith(pre));
+  const card = (v: AzVoice) => ({
+    id: v.ShortName, label: (v.LocalName || v.DisplayName || v.ShortName).replace(/Neural$/, ''),
+    style: v.LocaleName || v.Locale, accent: v.LocaleName || v.Locale, gender: String(v.Gender || '').toLowerCase(),
+  });
+  const main = all.filter((v) => AZ_MAIN[lang === 'ar' ? 'ar' : 'en'].includes(v.Locale));
+  const rest = all.filter((v) => !main.includes(v)).sort((a, b) => a.Locale.localeCompare(b.Locale));
+  return { builtIn: main.map(card), extra: rest.map(card) };
+}
+
+const xml = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+const PACE_RATE: Record<string, string> = { relaxed: '-8%', normal: '0%', brisk: '+10%' };
+const PRESET_PROSODY: Record<string, { rate?: number; pitch?: string }> = { story: {}, calm: { rate: -4, pitch: '-2%' }, academic: {}, bright: { rate: 3, pitch: '+3%' } };
+
+/** SSML for one passage: the chosen voice, reading rhythm and style; paragraph breaks become short pauses. */
+async function azSsml(text: string, voice: string, o: { preset?: string; pace?: string; mode?: string }) {
+  const locale = voice.split('-').slice(0, 2).join('-') || 'en-US';
+  const base = parseInt(PACE_RATE[o.pace || 'normal'] || '0', 10) + (PRESET_PROSODY[o.preset || 'story']?.rate || 0);
+  const rate = `${base >= 0 ? '+' : ''}${base}%`;
+  const pitch = PRESET_PROSODY[o.preset || 'story']?.pitch || '+0%';
+  const pause = o.pace === 'relaxed' ? 800 : o.pace === 'brisk' ? 350 : 550;
+  const body = text.split(/\n+/).map((p) => xml(p.trim())).filter(Boolean).join(`<break time="${pause}ms"/>`);
+  let inner = `<prosody rate="${rate}" pitch="${pitch}">${body}</prosody>`;
+  // speaking styles exist only for some voices (mostly English); Arabic voices read in one steady tone
+  const styles = ((await azVoices().catch(() => [])).find((v) => v.ShortName === voice)?.StyleList) || [];
+  const want = o.mode === 'expressive' ? ['narration-relaxed', 'storytelling', 'narration-professional'] : o.preset === 'academic' ? ['narration-professional'] : [];
+  const style = want.find((w) => styles.includes(w));
+  if (style) inner = `<mstts:express-as style="${style}">${inner}</mstts:express-as>`;
+  return `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xmlns:mstts="https://www.w3.org/2001/mstts" xml:lang="${locale}"><voice name="${xml(voice)}">${inner}</voice></speak>`;
+}
+
+async function azureSpeak(text: string, voice: string, o: { preset?: string; pace?: string; mode?: string }): Promise<Buffer> {
+  const r = await fetch(`${azHost()}/cognitiveservices/v1`, {
+    method: 'POST',
+    headers: {
+      'Ocp-Apim-Subscription-Key': process.env.AZURE_SPEECH_KEY!, 'Content-Type': 'application/ssml+xml',
+      'X-Microsoft-OutputFormat': 'riff-24khz-16bit-mono-pcm', 'User-Agent': 'my-library',
+    },
+    body: await azSsml(text, voice, o),
+  });
+  if (!r.ok) { const e: any = new Error(`Azure ${r.status} ${(await r.text().catch(() => '')).slice(0, 200)}`); e.status = r.status; throw e; }
+  return Buffer.from(await r.arrayBuffer());
+}
+const azVoiceOk = (voice: string, lang: string) => /^[a-z]{2,3}-[A-Z]{2}-\w+Neural$/.test(voice) ? voice : (lang === 'ar' ? AZ_DEFAULTS.ar : AZ_DEFAULTS.en);
+
 // ---------- endpoints ----------
 export async function GET(request: Request): Promise<Response> {
   try { await checkKey(request, request.headers.get('x-library-key')); }
   catch (e) { const r = authFailure(e); if (r) return r; throw e; }
-  const configured = !!process.env.GEMINI_API_KEY;
   const op = new URL(request.url).searchParams.get('op');
+  const lang = new URL(request.url).searchParams.get('lang') || 'en';
+  const spent = Math.round((await spentToday().catch(() => 0)) * 100) / 100;
+  if (azure()) {
+    if (op === 'voices') {
+      try { return json(await azVoiceList(lang), 200, { 'Cache-Control': 'private, max-age=3600' }); }
+      catch (e: any) { return json({ error: e?.status === 401 || e?.status === 403 ? 'provider-key' : 'provider-failed', detail: String(e?.message || e).slice(0, 200) }, 502); }
+    }
+    const per = azFree() ? 0 : azPerM();
+    return json({
+      configured: true, provider: 'azure', defaults: AZ_DEFAULTS, qualities: ['standard'],
+      spentToday: spent, dailyLimit: dailyLimit(),
+      // [per 3 characters, per audio token] so the app's cost formula gives "characters × price per character"
+      prices: { standard: [per * 3, 0], high: [per * 3, 0] },
+      freeTier: azFree(), monthChars: azFree() ? await monthChars().catch(() => 0) : undefined, monthFree: azFree() ? AZ_FREE_CHARS : undefined,
+    });
+  }
+  const configured = !!process.env.GEMINI_API_KEY;
   if (op === 'voices' && configured) {
-    const lang = new URL(request.url).searchParams.get('lang') || 'en';
     return json({ builtIn: BUILT_IN.map(([id, style, gender]) => ({ id, label: id, style, gender })), extra: await extraVoices(lang) }, 200, { 'Cache-Control': 'private, max-age=3600' });
   }
-  const spent = await spentToday().catch(() => 0);
   return json({
-    configured, spentToday: Math.round(spent * 100) / 100, dailyLimit: dailyLimit(),
+    configured, provider: configured ? 'gemini' : undefined, defaults: { ar: 'Charon', en: 'Kore' }, qualities: ['standard', 'high'],
+    spentToday: spent, dailyLimit: dailyLimit(),
     models: { standard: process.env.TTS_MODEL || 'gemini-3.8-flash-lite-tts', high: process.env.TTS_MODEL_HQ || 'gemini-3.8-flash-tts' },
     prices: { standard: prices(process.env.TTS_MODEL || 'gemini-3.8-flash-lite-tts'), high: prices(process.env.TTS_MODEL_HQ || 'gemini-3.8-flash-tts') },
   });
@@ -137,38 +226,49 @@ export async function GET(request: Request): Promise<Response> {
 export async function POST(request: Request): Promise<Response> {
   try { await checkKey(request, request.headers.get('x-library-key')); }
   catch (e) { const r = authFailure(e); if (r) return r; return json({ error: 'failed' }, 500); }
-  if (!process.env.GEMINI_API_KEY) return json({ error: 'not-configured' }, 503);
+  const useAzure = azure();
+  if (!useAzure && !process.env.GEMINI_API_KEY) return json({ error: 'not-configured' }, 503);
   let body: any;
   try { body = await request.json(); } catch { return json({ error: 'bad request' }, 400); }
   const text = String(body?.text || '').trim().slice(0, MAX_TEXT);
-  const voice = String(body?.voice || 'Kore').slice(0, 120);
+  const lang = body?.lang === 'ar' ? 'ar' : 'en';
+  const opts = { preset: String(body?.preset || 'story'), pace: String(body?.pace || 'normal'), mode: String(body?.mode || 'single') };
   const style = String(body?.style || '').slice(0, 400);
-  const model = body?.quality === 'high' ? process.env.TTS_MODEL_HQ || 'gemini-3.8-flash-tts' : process.env.TTS_MODEL || 'gemini-3.8-flash-lite-tts';
+  const model = useAzure ? 'azure-neural' : body?.quality === 'high' ? process.env.TTS_MODEL_HQ || 'gemini-3.8-flash-tts' : process.env.TTS_MODEL || 'gemini-3.8-flash-lite-tts';
+  const voice = useAzure ? azVoiceOk(String(body?.voice || ''), lang) : String(body?.voice || 'Kore').slice(0, 120);
   if (!text) return json({ error: 'bad request' }, 400);
+  const cost = (chars: number, seconds: number) => (useAzure ? (azFree() ? 0 : (chars * azPerM()) / 1e6) : costOf(model, chars, seconds));
 
-  // stop before the day's limit: estimate this passage (about 14 characters per second of speech)
+  // stop before the limits: the free monthly allowance (Azure free tier) and the day's spending
+  if (useAzure && azFree()) {
+    const used = await monthChars().catch(() => 0);
+    // a small margin: Azure's own count can differ slightly
+    if (used + text.length > AZ_FREE_CHARS - 10_000) return json({ error: 'monthly-limit', monthChars: used, monthFree: AZ_FREE_CHARS }, 429);
+  }
   const spent = await spentToday().catch(() => 0);
-  const estimate = costOf(model, text.length, text.length / 14);
+  const estimate = cost(text.length, text.length / 14);
   if (spent + estimate > dailyLimit()) return json({ error: 'daily-limit', spentToday: Math.round(spent * 100) / 100, dailyLimit: dailyLimit() }, 429);
 
   let raw: Buffer;
-  try { raw = await geminiSpeak(model, text, voice, style); }
+  try { raw = useAzure ? await azureSpeak(text, voice, opts) : await geminiSpeak(model, text, voice, style); }
   catch (e: any) {
+    if (useAzure && (e?.status === 401 || e?.status === 403)) return json({ error: 'provider-key', detail: String(e?.message || e).slice(0, 300) }, 502);
     const status = e?.status === 429 ? 429 : e?.status === 400 ? 400 : 502;
     return json({ error: status === 429 ? 'provider-busy' : 'provider-failed', detail: String(e?.message || e).slice(0, 300) }, status);
   }
   const { pcm, rate } = toPcm(raw);
   const seconds = pcm.length / rate;
   if (seconds < 0.3) return json({ error: 'provider-failed', detail: 'empty audio' }, 502);
-  const usd = costOf(model, text.length, seconds);
+  const usd = cost(text.length, seconds);
   await addSpending(usd, seconds);
+  if (useAzure) await addMonthChars(text.length);
   const mp3 = toMp3(pcm, rate);
   return new Response(new Uint8Array(mp3), {
     headers: {
       'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store',
-      'X-Seconds': seconds.toFixed(2), 'X-Usd': usd.toFixed(5), 'X-Model': model,
+      'X-Seconds': seconds.toFixed(2), 'X-Usd': usd.toFixed(5), 'X-Model': model, 'X-Voice': voice,
       'X-Spent-Today': (spent + usd).toFixed(4), 'X-Daily-Limit': String(dailyLimit()),
-      'Access-Control-Expose-Headers': 'X-Seconds, X-Usd, X-Model, X-Spent-Today, X-Daily-Limit',
+      'Access-Control-Expose-Headers': 'X-Seconds, X-Usd, X-Model, X-Voice, X-Spent-Today, X-Daily-Limit',
     },
   });
 }

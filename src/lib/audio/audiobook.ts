@@ -7,8 +7,20 @@ import { get, put, del, allKeys, lsGet, lsSet } from '../storage';
 import { cloudConfig } from '../cloud';
 import { audioText, fp, type AudioText } from './text';
 
-export const DEFAULT_SETTINGS = (lang: string): AudioSettings => ({ voice: lang === 'ar' ? 'Charon' : 'Kore', mode: 'single', quality: 'standard', preset: 'story', pace: 'normal' });
-export const settingsOf = (b: Book, lang: string): AudioSettings => ({ ...DEFAULT_SETTINGS(lang), ...(b.audio || {}) });
+// Which voice service the app server uses (remembered from the last status check), and its default voices.
+type ProviderInfo = { provider: 'azure' | 'gemini'; defaults: { ar: string; en: string } };
+const GEMINI_INFO: ProviderInfo = { provider: 'gemini', defaults: { ar: 'Charon', en: 'Kore' } };
+export const providerInfo = (): ProviderInfo => lsGet<ProviderInfo | null>('ml-tts-provider', null) || GEMINI_INFO;
+const isAzureVoice = (v: string) => /^[a-z]{2,3}-[A-Z]{2}-\w+Neural$/.test(v);
+export const DEFAULT_SETTINGS = (lang: string): AudioSettings => ({ voice: providerInfo().defaults[lang === 'ar' ? 'ar' : 'en'], mode: 'single', quality: 'standard', preset: 'story', pace: 'normal' });
+export const settingsOf = (b: Book, lang: string): AudioSettings => {
+  const s = { ...DEFAULT_SETTINGS(lang), ...(b.audio || {}) };
+  // a voice chosen for the other service can't be used: fall back to this service's default voice
+  const azure = providerInfo().provider === 'azure';
+  if (azure !== isAzureVoice(s.voice)) s.voice = DEFAULT_SETTINGS(lang).voice;
+  if (azure) s.quality = 'standard';
+  return s;
+};
 /** Everything that changes the sound; a new value means new audio (the old audio stays until deleted). */
 export const settingsKey = (s: AudioSettings) => fp([s.voice, s.mode, s.quality, s.preset, s.pace, JSON.stringify(s.pron || [])].join('|'));
 
@@ -31,10 +43,14 @@ export function styleFor(s: AudioSettings, lang: string): string {
 export const applyPron = (text: string, s: AudioSettings) => (s.pron || []).reduce((t, r) => (r.from ? t.split(r.from).join(r.to) : t), text);
 
 // ---------- the voice server ----------
-export type AudioError = 'no-passcode' | 'unauthorized' | 'not-configured' | 'daily-limit' | 'provider-busy' | 'provider-failed' | 'offline' | 'failed' | 'locked';
+export type AudioError = 'no-passcode' | 'unauthorized' | 'not-configured' | 'daily-limit' | 'monthly-limit' | 'provider-key' | 'provider-busy' | 'provider-failed' | 'offline' | 'failed' | 'locked';
 export class AudioFail extends Error { constructor(public code: AudioError, msg?: string) { super(msg || code); } }
 
-export interface TtsStatus { configured: boolean; spentToday: number; dailyLimit: number; prices?: { standard: [number, number]; high: [number, number] } }
+export interface TtsStatus {
+  configured: boolean; spentToday: number; dailyLimit: number; prices?: { standard: [number, number]; high: [number, number] };
+  provider?: 'azure' | 'gemini'; defaults?: { ar: string; en: string }; qualities?: string[];
+  freeTier?: boolean; monthChars?: number; monthFree?: number;
+}
 export async function ttsStatus(): Promise<TtsStatus> {
   const key = cloudConfig().key;
   if (!key) throw new AudioFail('no-passcode');
@@ -42,26 +58,29 @@ export async function ttsStatus(): Promise<TtsStatus> {
   if (!r) throw new AudioFail('offline');
   if (r.status === 401) throw new AudioFail('unauthorized');
   if (r.status === 423) throw new AudioFail('locked');
-  return r.json();
+  const st: TtsStatus = await r.json();
+  if (st.provider && st.defaults) lsSet('ml-tts-provider', { provider: st.provider, defaults: st.defaults });
+  return st;
 }
 export async function ttsVoices(lang: string): Promise<{ builtIn: { id: string; label: string; style: string; gender: string }[]; extra: { id: string; label: string; gender?: string; accent?: string; style?: string }[] }> {
   const key = cloudConfig().key;
   if (!key) throw new AudioFail('no-passcode');
   const r = await fetch(`/api/tts?op=voices&lang=${lang}`, { headers: { 'x-library-key': key } });
-  if (!r.ok) throw new AudioFail(r.status === 401 ? 'unauthorized' : 'failed');
+  if (!r.ok) { const j: any = await r.json().catch(() => ({})); throw new AudioFail(r.status === 401 ? 'unauthorized' : j.error === 'provider-key' ? 'provider-key' : 'failed', j.detail); }
   return r.json();
 }
 
-export async function synth(text: string, voice: string, style: string, quality: 'standard' | 'high', signal?: AbortSignal) {
+/** One passage to speech. `s` and `lang` let services that take settings (Azure) apply rhythm and style themselves. */
+export async function synth(text: string, voice: string, style: string, quality: 'standard' | 'high', signal?: AbortSignal, s?: AudioSettings, lang?: string) {
   const key = cloudConfig().key;
   if (!key) throw new AudioFail('no-passcode');
   let r: Response;
   try {
-    r = await fetch('/api/tts', { method: 'POST', signal, headers: { 'Content-Type': 'application/json', 'x-library-key': key }, body: JSON.stringify({ text, voice, style, quality }) });
+    r = await fetch('/api/tts', { method: 'POST', signal, headers: { 'Content-Type': 'application/json', 'x-library-key': key }, body: JSON.stringify({ text, voice, style, quality, lang, preset: s?.preset, pace: s?.pace, mode: s?.mode }) });
   } catch (e: any) { if (e?.name === 'AbortError') throw e; throw new AudioFail('offline'); }
   if (!r.ok) {
     const j: any = await r.json().catch(() => ({}));
-    const code: AudioError = r.status === 401 ? 'unauthorized' : r.status === 423 ? 'locked' : r.status === 503 ? 'not-configured' : j.error === 'daily-limit' ? 'daily-limit' : j.error === 'provider-busy' ? 'provider-busy' : 'provider-failed';
+    const code: AudioError = r.status === 401 ? 'unauthorized' : r.status === 423 ? 'locked' : r.status === 503 ? 'not-configured' : j.error === 'daily-limit' ? 'daily-limit' : j.error === 'monthly-limit' ? 'monthly-limit' : j.error === 'provider-key' ? 'provider-key' : j.error === 'provider-busy' ? 'provider-busy' : 'provider-failed';
     throw new AudioFail(code, j.detail || j.error);
   }
   const blob = await r.blob();
@@ -171,8 +190,9 @@ export async function retryFailed() {
 export function resumeAudioJob() {
   const j = useAudioJob.getState().job;
   if (!j || running) return;
-  if (j.state === 'running' || (j.state === 'paused-limit' && j.day !== riyadhDay())) {
-    useAudioJob.setState({ job: { ...j, state: 'running', day: riyadhDay() } });
+  const later = j.error === 'monthly-limit' ? j.day.slice(0, 7) !== riyadhDay().slice(0, 7) : j.day !== riyadhDay();
+  if (j.state === 'running' || (j.state === 'paused-limit' && later)) {
+    useAudioJob.setState({ job: { ...j, state: 'running', day: riyadhDay(), error: undefined } });
     void run();
   }
 }
@@ -215,7 +235,7 @@ async function run() {
         for (;;) {
           try {
             abort = new AbortController();
-            const r = await synth(applyPron(seg.text, s), s.voice, style, s.quality, abort.signal);
+            const r = await synth(applyPron(seg.text, s), s.voice, style, s.quality, abort.signal, s, t.lang);
             await saveSeg(book.id, j.sk, seg.h, r.blob, r.sec);
             const took = (performance.now() - started) / 1000;
             const c2 = useAudioJob.getState().job!;
@@ -226,14 +246,15 @@ async function run() {
           } catch (e: any) {
             if (e?.name === 'AbortError') { stop = true; break; }
             const code: AudioError = e instanceof AudioFail ? e.code : 'failed';
-            if (code === 'daily-limit') {
+            if (code === 'daily-limit' || code === 'monthly-limit') {
               const c2 = useAudioJob.getState().job!;
-              useAudioJob.setState({ job: { ...c2, state: 'paused-limit', day: riyadhDay() } });
-              useStore.getState().toast(t0('abk.pausedLimit'));
-              notify(t0('abk.notifyTitle'), t0('abk.pausedLimit'));
+              const msg = code === 'monthly-limit' ? 'abk.pausedMonth' : 'abk.pausedLimit';
+              useAudioJob.setState({ job: { ...c2, state: 'paused-limit', day: riyadhDay(), error: code } });
+              useStore.getState().toast(t0(msg));
+              notify(t0('abk.notifyTitle'), t0(msg));
               stop = true; break;
             }
-            if (['no-passcode', 'unauthorized', 'not-configured', 'locked', 'offline'].includes(code)) {
+            if (['no-passcode', 'unauthorized', 'not-configured', 'provider-key', 'locked', 'offline'].includes(code)) {
               const c2 = useAudioJob.getState().job!;
               useAudioJob.setState({ job: { ...c2, state: 'error', error: code } });
               stop = true; break;

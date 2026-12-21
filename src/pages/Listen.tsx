@@ -14,6 +14,7 @@ import {
 import { usePlayer, openAudiobook, togglePlay, seekBy, seekTo, setRate, setVolume, setSleep, goChapter, addMark, SPEEDS, fmtDur } from '../lib/audio/player';
 
 const hrs = (sec: number, lang: string) => { const h = sec / 3600; return h >= 1 ? (lang === 'ar' ? `${h.toFixed(1)} ساعة` : `${h.toFixed(1)} h`) : (lang === 'ar' ? `${Math.max(1, Math.round(sec / 60))} دقيقة` : `${Math.max(1, Math.round(sec / 60))} min`); };
+const fmtInt = (n: number, lang: string) => new Intl.NumberFormat(lang === 'ar' ? 'ar' : 'en').format(Math.round(n));
 const money = (usd: number) => (usd < 0.01 ? '< $0.01' : `$${usd.toFixed(usd < 1 ? 2 : 1)}`);
 
 /** A chapter's name: its own title, or the pages it covers. */
@@ -181,7 +182,7 @@ export default function ListenPage() {
           {tab === 'chapters' && <Chapters book={book} text={text} st={st} lang={lang} onMake={make} job={job} />}
           {tab === 'voice' && <VoiceSetup book={book} set={set} lang={text.lang} status={status} hasAudio={madeSec > 0} />}
           {tab === 'marks' && <Marks book={book} text={text} />}
-          <p className="mt-6 text-xs text-muted">{t('abk.privacy')}</p>
+          <p className="mt-6 text-xs text-muted">{t(status?.provider === 'azure' ? 'abk.privacy.azure' : 'abk.privacy')}</p>
         </>
       )}
     </div>
@@ -225,7 +226,9 @@ function GenerateCard({ book, text, st, leftSec, leftChars, fullSec, price, stat
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
         <span className="font-medium">{t('abk.length', { d: hrs(fullSec, lang) })}</span>
         <span className="text-muted">{t('abk.made', { p: Math.round(((text.chars - leftChars) / Math.max(1, text.chars)) * 100) })}</span>
-        {status && <span className="text-muted">{t('abk.today', { s: money(status.spentToday), l: `$${status.dailyLimit}` })}</span>}
+        {status && (status.freeTier
+          ? <span className="text-muted">{t('abk.monthFree', { u: fmtInt(status.monthChars || 0, lang), f: fmtInt(status.monthFree || 0, lang) })}</span>
+          : <span className="text-muted">{t('abk.today', { s: money(status.spentToday), l: `$${status.dailyLimit}` })}</span>)}
       </div>
       {missingPages > 0 && <p className="mt-2 flex items-start gap-2 text-sm text-[#b07a2a]"><ScanText size={15} className="mt-0.5 shrink-0" />{t('abk.scanned', { n: missingPages })}</p>}
       {ocrPages > 0 && <p className="mt-1 flex items-start gap-2 text-xs text-muted"><ScanText size={14} className="mt-0.5 shrink-0" />{t('abk.ocrUsed', { n: ocrPages })}</p>}
@@ -239,7 +242,7 @@ function GenerateCard({ book, text, st, leftSec, leftChars, fullSec, price, stat
       {job && job.state !== 'done' && job.state !== 'stopped' ? (
         <div className="mt-3">
           <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-sm">
-            <span>{job.state === 'running' ? t('abk.making', { c: job.ch + 1, d: job.doneSegs, n: job.totalSegs }) : job.state === 'paused-limit' ? t('abk.pausedLimit') : t('abk.err.' + (job.error || 'failed'))}</span>
+            <span>{job.state === 'running' ? t('abk.making', { c: job.ch + 1, d: job.doneSegs, n: job.totalSegs }) : job.state === 'paused-limit' ? t(job.error === 'monthly-limit' ? 'abk.pausedMonth' : 'abk.pausedLimit') : t('abk.err.' + (job.error || 'failed'))}</span>
             <span className="text-muted">{job.usd ? money(job.usd) : ''}{eta && job.state === 'running' ? ` · ${t('abk.eta', { d: hrs(eta, lang) })}` : ''}</span>
           </div>
           <div className="h-2 overflow-hidden rounded-full bg-line"><div className="h-full bg-forest transition-all" style={{ width: `${(job.doneSegs / Math.max(1, job.totalSegs)) * 100}%` }} /></div>
@@ -252,9 +255,9 @@ function GenerateCard({ book, text, st, leftSec, leftChars, fullSec, price, stat
         <p className="mt-2 flex items-center gap-2 text-sm text-forest"><CheckCircle2 size={16} />{t('abk.allMade')}</p>
       ) : (
         <div className="mt-3 flex flex-wrap gap-2">
-          {chLeftChars > 0 && <Button size="sm" variant="primary" onClick={() => onMake([chNow])}><Sparkles size={15} />{t('abk.makeChapter', { c: chNow + 1, d: hrs(secondsFor(chLeftChars, text.lang), lang), u: money(usdFor(secondsFor(chLeftChars, text.lang), chLeftChars, price)) })}</Button>}
+          {chLeftChars > 0 && <Button size="sm" variant="primary" onClick={() => onMake([chNow])}><Sparkles size={15} />{t('abk.makeChapter', { c: chNow + 1, d: hrs(secondsFor(chLeftChars, text.lang), lang), u: status?.freeTier ? t('abk.freeCost') : money(usdFor(secondsFor(chLeftChars, text.lang), chLeftChars, price)) })}</Button>}
           <Button size="sm" variant={chLeftChars > 0 ? 'outline' : 'primary'} onClick={() => onMake(text.chapters.map((_: any, i: number) => i).filter((i: number) => st[i].done < st[i].total))}>
-            <Sparkles size={15} />{t('abk.makeAll', { d: hrs(leftSec, lang), u: money(usdFor(leftSec, leftChars, price)) })}
+            <Sparkles size={15} />{t('abk.makeAll', { d: hrs(leftSec, lang), u: status?.freeTier ? t('abk.freeCost') : money(usdFor(leftSec, leftChars, price)) })}
           </Button>
         </div>
       )}
@@ -323,7 +326,7 @@ function VoiceSetup({ book, set, lang, status, hasAudio }: { book: Book; set: Au
     try {
       const key = `abk:prev:${voice}:${lang}:${set.quality}:${set.mode}:${set.preset}:${set.pace}`;
       let blob = await get<Blob>('content', key);
-      if (!blob) { blob = (await synth(SAMPLE[lang === 'ar' ? 'ar' : 'en'], voice, styleFor(set, lang), set.quality)).blob; await put('content', key, blob); }
+      if (!blob) { blob = (await synth(SAMPLE[lang === 'ar' ? 'ar' : 'en'], voice, styleFor(set, lang), set.quality, undefined, set, lang)).blob; await put('content', key, blob); }
       previewAudio?.pause();
       previewAudio = new Audio(URL.createObjectURL(blob));
       await previewAudio.play();
@@ -348,6 +351,7 @@ function VoiceSetup({ book, set, lang, status, hasAudio }: { book: Book; set: Au
             </button>
           ))}
         </div>
+        {status?.provider === 'azure' && <p className="mt-2 text-xs text-muted">{t('abk.azureExpressive')}</p>}
         <p className="mt-2 text-xs text-muted">{t('abk.multiLater')}</p>
       </Card>
       <Card>
@@ -355,10 +359,12 @@ function VoiceSetup({ book, set, lang, status, hasAudio }: { book: Book; set: Au
         <div className="mb-3 flex flex-wrap gap-1.5">{(['story', 'calm', 'academic', 'bright'] as const).map((k) => <Chip key={k} active={set.preset === k} onClick={() => update({ preset: k })}>{t('abk.preset.' + k)}</Chip>)}</div>
         <h4 className="mb-1 text-sm font-medium">{t('abk.pace')}</h4>
         <div className="mb-3 flex flex-wrap gap-1.5">{(['relaxed', 'normal', 'brisk'] as const).map((k) => <Chip key={k} active={set.pace === k} onClick={() => update({ pace: k })}>{t('abk.pace.' + k)}</Chip>)}</div>
-        <h4 className="mb-1 text-sm font-medium">{t('abk.quality')}</h4>
-        <div className="flex flex-wrap gap-1.5">
-          {(['standard', 'high'] as const).map((k) => <Chip key={k} active={set.quality === k} onClick={() => update({ quality: k })}>{t('abk.quality.' + k)}{status?.prices ? ` · ~$${((3600 * 25 * status.prices[k][1]) / 1e6).toFixed(2)}/${lang === 'ar' ? 'ساعة' : 'h'}` : ''}</Chip>)}
-        </div>
+        {(status?.qualities?.length ?? 2) > 1 && <>
+          <h4 className="mb-1 text-sm font-medium">{t('abk.quality')}</h4>
+          <div className="flex flex-wrap gap-1.5">
+            {(['standard', 'high'] as const).map((k) => <Chip key={k} active={set.quality === k} onClick={() => update({ quality: k })}>{t('abk.quality.' + k)}{status?.prices && !status.freeTier ? ` · ~$${usdFor(3600, 3600 * (lang === 'ar' ? 13 : 15), status.prices[k]).toFixed(2)}/${lang === 'ar' ? 'ساعة' : 'h'}` : ''}</Chip>)}
+          </div>
+        </>}
       </Card>
       <Card>
         <h3 className="mb-1 font-semibold">{t('abk.voice')}</h3>
@@ -395,7 +401,7 @@ function VoiceSetup({ book, set, lang, status, hasAudio }: { book: Book; set: Au
             </div>
           </div>
         ) : null}
-        <p className="mt-2 text-xs text-muted">{t('abk.previewCost')}</p>
+        <p className="mt-2 text-xs text-muted">{t(status?.freeTier ? 'abk.previewFree' : 'abk.previewCost')}</p>
       </Card>
       <Card>
         <h3 className="mb-1 font-semibold">{t('abk.pron')}</h3>
