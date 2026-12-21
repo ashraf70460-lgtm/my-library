@@ -10,7 +10,7 @@ export interface TtsSource {
   lang: string; // 'ar' | 'en' | ...
 }
 
-interface TtsState { status: 'idle' | 'playing' | 'paused'; rate: number; pitch: number; voices: Record<string, string>; supported: boolean }
+interface TtsState { status: 'idle' | 'playing' | 'paused'; rate: number; pitch: number; voices: Record<string, string>; supported: boolean; error?: string }
 const saved = lsGet('ml-tts', { rate: 1, pitch: 1, voices: {} as Record<string, string> });
 export const useTts = create<TtsState>(() => ({ status: 'idle', ...saved, supported: typeof window !== 'undefined' && 'speechSynthesis' in window }));
 useTts.subscribe((s) => lsSet('ml-tts', { rate: s.rate, pitch: s.pitch, voices: s.voices }));
@@ -59,6 +59,11 @@ let sentences: { start: number; end: number }[] = [];
 let idx = 0;
 let text = '';
 let token = 0;
+// Android/Chrome quirks: keep spoken utterances referenced (otherwise their 'end' event can be lost),
+// and watch for a voice that never starts, so the app reports it instead of staying silent.
+const keep: SpeechSynthesisUtterance[] = [];
+let failsInARow = 0;
+const LANG_TAG: Record<string, string> = { ar: 'ar-SA', en: 'en-US' };
 
 async function loadUnit(u: number, fromOffset = 0) {
   unit = u;
@@ -82,12 +87,29 @@ function speakNext(my: number) {
   const voices = listVoices(lang);
   const chosen = voices.find((v) => v.voiceURI === st.voices[lang.slice(0, 2)]) || voices[0];
   if (chosen) u.voice = chosen;
-  u.lang = chosen?.lang || (lang === 'ar' ? 'ar-SA' : lang);
+  // some Android versions list no voices at all but still speak when given the language
+  u.lang = chosen?.lang?.replace('_', '-') || LANG_TAG[lang.slice(0, 2)] || lang;
   u.rate = st.rate; u.pitch = st.pitch;
-  u.onstart = () => { if (my === token) src?.onSentence(unit, s.start, s.end); };
-  u.onend = () => { if (my !== token) return; idx++; speakNext(my); };
-  u.onerror = (e) => { if (my !== token) return; if ((e as any).error === 'interrupted' || (e as any).error === 'canceled') return; idx++; setTimeout(() => speakNext(my), 50); };
+  let started = false;
+  const fail = (code: string) => {
+    if (my !== token) return;
+    failsInARow++;
+    if (code === 'not-allowed' || failsInARow >= 3) { token++; try { speechSynthesis.cancel(); } catch { /* */ } useTts.setState({ status: 'paused', error: code }); return; }
+    setTimeout(() => speakNext(my), 300); // try the same sentence once more
+  };
+  u.onstart = () => { started = true; failsInARow = 0; if (my === token) { if (useTts.getState().error) useTts.setState({ error: undefined }); src?.onSentence(unit, s.start, s.end); } };
+  u.onend = () => { if (my !== token) return; started = true; idx++; speakNext(my); };
+  u.onerror = (e) => {
+    if (my !== token) return;
+    const code = (e as any).error || 'failed';
+    if (code === 'interrupted' || code === 'canceled') return;
+    if (started) { idx++; setTimeout(() => speakNext(my), 50); return; }
+    fail(code);
+  };
+  keep.push(u); if (keep.length > 8) keep.shift();
+  try { speechSynthesis.resume(); } catch { /* a stuck 'paused' engine on Chrome */ }
   speechSynthesis.speak(u);
+  setTimeout(() => { if (my === token && !started && !speechSynthesis.speaking && keep.includes(u)) { try { speechSynthesis.cancel(); } catch { /* */ } fail('no-start'); } }, 6000);
 }
 
 export async function play(source: TtsSource, fromUnit: number, fromOffset = 0) {
@@ -95,8 +117,9 @@ export async function play(source: TtsSource, fromUnit: number, fromOffset = 0) 
   stopSpeech();
   src = source;
   const my = ++token;
+  failsInARow = 0;
   await loadUnit(fromUnit, fromOffset);
-  useTts.setState({ status: 'playing' });
+  useTts.setState({ status: 'playing', error: undefined });
   speakNext(my);
 }
 export function pause() {
@@ -107,7 +130,8 @@ export function pause() {
 export function resume() {
   if (useTts.getState().status !== 'paused' || !src) return;
   const my = ++token;
-  useTts.setState({ status: 'playing' });
+  failsInARow = 0;
+  useTts.setState({ status: 'playing', error: undefined });
   speakNext(my);
 }
 export function skip(delta: number) {
@@ -132,4 +156,22 @@ export function stop() {
   useTts.setState({ status: 'idle' });
 }
 export const currentSource = () => src;
+/** Speak one short line straight from a tap (no waiting first), to check the device's voice. */
+export function testVoice(lang: string, line: string, report: (r: 'ok' | string) => void) {
+  if (!('speechSynthesis' in window)) return report('unsupported');
+  stopSpeech();
+  const u = new SpeechSynthesisUtterance(line);
+  const voices = listVoices(lang);
+  const chosen = voices.find((v) => v.voiceURI === useTts.getState().voices[lang.slice(0, 2)]) || voices[0];
+  if (chosen) u.voice = chosen;
+  u.lang = chosen?.lang?.replace('_', '-') || LANG_TAG[lang.slice(0, 2)] || lang;
+  u.rate = useTts.getState().rate;
+  let done = false;
+  u.onstart = () => { if (!done) { done = true; report('ok'); } };
+  u.onerror = (e) => { if (!done) { done = true; report((e as any).error || 'failed'); } };
+  keep.push(u);
+  try { speechSynthesis.resume(); } catch { /* */ }
+  speechSynthesis.speak(u);
+  setTimeout(() => { if (!done) { done = true; report(speechSynthesis.speaking ? 'ok' : 'no-start'); } }, 6000);
+}
 export const ttsActive = () => useTts.getState().status !== 'idle';

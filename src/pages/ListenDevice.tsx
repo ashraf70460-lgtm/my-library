@@ -1,15 +1,17 @@
 // Free listening with the device's own voice: same chapters, place saved, nothing sent anywhere.
 import { useEffect, useState } from 'react';
-import { Play, Pause, RotateCcw, RotateCw, SkipBack, SkipForward, BookOpen, Headphones, Moon, Smartphone } from 'lucide-react';
+import { Play, Pause, RotateCcw, RotateCw, SkipBack, SkipForward, BookOpen, Headphones, Moon, Smartphone, Volume2, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { useStore, useT } from '../store';
 import { Button, Card, Chip } from '../components/ui';
 import { BookCover } from '../components/books';
 import type { Book } from '../types';
 import type { AudioText } from '../lib/audio/text';
 import { useDevice, deviceListen, devicePause, deviceResume, deviceSkip, deviceRate, deviceSleep } from '../lib/audio/device';
-import { useTts, listVoices, onVoicesChanged, setVoice } from '../reader/tts';
+import { useTts, listVoices, onVoicesChanged, setVoice, testVoice } from '../reader/tts';
 import { SPEEDS } from '../lib/audio/player';
 import { chTitle, listenToReading, readingPlace } from './Listen';
+
+const errKey = (code: string) => (code === 'not-allowed' ? 'dvc.err.notAllowed' : code === 'network' ? 'dvc.err.network' : code === 'unsupported' ? 'dvc.unsupported' : 'dvc.err.engine');
 
 export default function ListenDevice({ book, text }: { book: Book; text: AudioText }) {
   const t = useT();
@@ -17,6 +19,7 @@ export default function ListenDevice({ book, text }: { book: Book; text: AudioTe
   const d = useDevice();
   const tts = useTts();
   const [, setTick] = useState(0);
+  const [test, setTest] = useState<string | null>(null);
   useEffect(() => onVoicesChanged(() => setTick((x) => x + 1)), []);
   const lang = text.lang === 'ar' ? 'ar' : 'en';
   const voices = listVoices(lang);
@@ -53,10 +56,11 @@ export default function ListenDevice({ book, text }: { book: Book; text: AudioTe
               {here && d.sentence ? d.sentence : <span className="text-sm text-muted">{hasText ? t('dvc.hint') : t('abk.noText')}</span>}
             </div>
 
+            {tts.error && here && <p className="mt-2 flex items-start gap-2 text-sm text-wine"><AlertTriangle size={15} className="mt-0.5 shrink-0" />{t(errKey(tts.error))}</p>}
             <div className="mt-4 flex items-center justify-center gap-2 sm:gap-4" dir="ltr">
               <button type="button" onClick={() => goCh(-1)} className="grid h-11 w-11 place-items-center rounded-full hover:bg-paper" aria-label={t('abk.prevCh')}><SkipBack size={20} /></button>
               <button type="button" onClick={() => deviceSkip(-2)} disabled={!here} className="grid h-11 w-11 place-items-center rounded-full hover:bg-paper disabled:opacity-40" aria-label={t('dvc.back')}><RotateCcw size={20} /></button>
-              <button type="button" onClick={toggle} disabled={!voices.length} className="grid h-16 w-16 place-items-center rounded-full bg-forest text-white shadow-lg disabled:opacity-40" aria-label={here && d.playing ? t('dvc.pause') : t('abk.play')}>
+              <button type="button" onClick={toggle} className="grid h-16 w-16 place-items-center rounded-full bg-forest text-white shadow-lg disabled:opacity-40" aria-label={here && d.playing ? t('dvc.pause') : t('abk.play')}>
                 {here && d.playing ? <Pause size={28} /> : <Play size={28} className="ms-1" />}
               </button>
               <button type="button" onClick={() => deviceSkip(2)} disabled={!here} className="grid h-11 w-11 place-items-center rounded-full hover:bg-paper disabled:opacity-40" aria-label={t('dvc.fwd')}><RotateCw size={20} /></button>
@@ -89,14 +93,20 @@ export default function ListenDevice({ book, text }: { book: Book; text: AudioTe
             {voices.map((v) => <option key={v.voiceURI} value={v.voiceURI}>{v.name}{v.localService ? '' : ` — ${t('dvc.online')}`}</option>)}
           </select>
         ) : <p className="text-sm text-wine">{t(lang === 'ar' ? 'dvc.noArabic' : 'dvc.noVoice')}</p>}
-        <p className="mt-2 text-xs text-muted">{t('dvc.voiceHint')}</p>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="outline" onClick={() => { setTest('…'); testVoice(lang, lang === 'ar' ? 'مرحباً، هذا اختبار لصوت جهازك.' : 'Hello, this is a test of your device voice.', setTest); }}><Volume2 size={15} />{t('dvc.test')}</Button>
+          {test === 'ok' && <span className="flex items-center gap-1 text-sm text-forest"><CheckCircle2 size={15} />{t('dvc.testOk')}</span>}
+          {test && test !== 'ok' && test !== '…' && <span className="text-sm text-wine">{t(errKey(test))} <span className="text-xs text-muted" dir="ltr">({test})</span></span>}
+        </div>
+        <p className="mt-2 text-xs text-muted">{t('dvc.found', { n: (typeof speechSynthesis !== 'undefined' ? speechSynthesis.getVoices().length : 0), a: voices.length })}</p>
+        <p className="mt-1 text-xs text-muted">{t('dvc.voiceHint')}</p>
       </Card>
 
       <Card className="mb-5 !p-0">
         <ul className="divide-y divide-line">
           {text.chapters.map((c, i) => (
             <li key={i} className={`flex items-center gap-3 px-4 py-2.5 ${i === ch ? 'bg-paper' : ''}`}>
-              <button type="button" disabled={!c.segs.length || !voices.length} onClick={() => start(i, 0)} className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-paper disabled:opacity-40" aria-label={t('abk.play')}><Play size={14} className="ms-0.5" /></button>
+              <button type="button" disabled={!c.segs.length} onClick={() => start(i, 0)} className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-paper disabled:opacity-40" aria-label={t('abk.play')}><Play size={14} className="ms-0.5" /></button>
               <div className="min-w-0 flex-1">
                 <div className="truncate text-sm font-medium" dir="auto">{chTitle(c, i, t)}</div>
                 {!c.segs.length && <div className="text-xs text-muted">{c.skipped === 'contents' ? t('abk.skippedContents') : t('abk.noText')}</div>}
