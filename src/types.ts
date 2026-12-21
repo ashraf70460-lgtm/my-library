@@ -61,6 +61,7 @@ export interface Book extends Base {
   ocr?: { pages: number; total: number; finished?: boolean }; // text recognised on scanned pages
   audio?: AudioSettings; // how this book is narrated (kept per book, synced)
   listen?: ListenPos;    // listening progress, separate from reading progress
+  listenDevice?: { ch: number; seg: number; off: number; at: number }; // place when listening with the device's own voice
   archivedAt?: number;
   originalLanguage?: string; // language the work was first written in
   pubCountry?: string; // country of publication (country id)

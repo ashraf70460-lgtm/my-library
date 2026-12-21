@@ -7,6 +7,7 @@ import type { AudioSettings, Book } from '../types';
 import { fmtDate } from '../i18n';
 import { get, put } from '../lib/storage';
 import { audioText, type AudioText } from '../lib/audio/text';
+import ListenDevice from './ListenDevice';
 import {
   settingsOf, settingsKey, styleFor, audioIndex, chapterStatus, startAudioJob, stopAudioJob, retryFailed, useAudioJob, deleteAudio,
   ttsStatus, ttsVoices, synth, secondsFor, usdFor, AudioFail, type TtsStatus,
@@ -22,6 +23,24 @@ export const chTitle = (c: AudioText['chapters'][number] | undefined, i: number,
   !c ? '' : c.title || (c.firstPage ? t('abk.pagesRange', { a: c.firstPage, b: c.lastPage }) : t('abk.chapterN', { i: i + 1, n: '' }).replace(/ (of|من) $/, ''));
 
 /** Reading place → listening place (same chapter list as the reader for flow books; page ranges for PDFs). */
+/** Reading place → chapter and passage of the listening text. */
+export function readingPlace(book: Book, t: AudioText) {
+  const pos = book.position || {};
+  let ch = 0, segI = 0;
+  if (book.format === 'pdf') {
+    const page = pos.page || 1;
+    ch = Math.max(0, t.chapters.findIndex((c) => (c.firstPage || 0) <= page && page <= (c.lastPage || 0)));
+    const segs = t.chapters[ch]?.segs || [];
+    segI = Math.max(0, segs.reduce((k, s, i) => ((s.page || 0) <= page ? i : k), 0));
+  } else {
+    ch = Math.min(pos.chapter || 0, t.chapters.length - 1);
+    const segs = t.chapters[ch]?.segs || [];
+    const end = segs[segs.length - 1]?.end || 1;
+    const at = (pos.ratio || 0) * end;
+    segI = Math.max(0, segs.reduce((k, s, i) => ((s.start || 0) <= at ? i : k), 0));
+  }
+  return { ch, segI };
+}
 function readingToListen(book: Book, t: AudioText, idx: Record<string, [number, number]>) {
   const pos = book.position || {};
   let ch = 0, segI = 0;
@@ -59,6 +78,8 @@ export default function ListenPage() {
   const [text, setText] = useState<AudioText | null>(null);
   const [prep, setPrep] = useState<number | null>(0);
   const [err, setErr] = useState('');
+  const [statusErr, setStatusErr] = useState('');
+  const [modePick, setModePick] = useState<'device' | 'ai' | null>(() => { try { const v = localStorage.getItem('ml-listen-mode'); return v === 'device' || v === 'ai' ? v : null; } catch { return null; } });
   const [idx, setIdx] = useState<Record<string, Record<string, [number, number]>>>({});
   const [status, setStatus] = useState<TtsStatus | null>(null);
   const [tab, setTab] = useState<'chapters' | 'voice' | 'marks'>('chapters');
@@ -70,7 +91,7 @@ export default function ListenPage() {
     let off = false;
     setPrep(0);
     audioText(book, { onProgress: (x) => !off && setPrep(x) }).then((tx) => { if (!off) { setText(tx); setPrep(null); } }).catch((e) => { if (!off) { setErr(e?.message === 'no-file' ? t('abk.noFile') : String(e?.message || e)); setPrep(null); } });
-    ttsStatus().then(setStatus).catch((e) => setErr((x) => x || (e instanceof AudioFail ? t('abk.err.' + e.code) : '')));
+    ttsStatus().then(setStatus).catch((e) => setStatusErr(e instanceof AudioFail ? t('abk.err.' + e.code) : ''));
     return () => { off = true; };
   }, [id]);
   // keep "spending today" current while audio is being made (every 5 passages, and when a run stops)
@@ -84,7 +105,7 @@ export default function ListenPage() {
     return () => window.removeEventListener('ml-audio', h);
   }, [id]);
   // open this book in the player (paused) the first time
-  useEffect(() => { if (text && book && p.bookId !== id) openAudiobook(book, undefined, false); }, [text]);
+  useEffect(() => { const m = modePick ?? (status?.configured ? 'ai' : 'device'); if (m === 'ai' && text && book && p.bookId !== id) openAudiobook(book, undefined, false); }, [text, modePick, status]);
 
   if (!book) return null;
   const set = settingsOf(book, text?.lang || book.language || 'ar');
@@ -111,8 +132,23 @@ export default function ListenPage() {
     } catch (e: any) { setErr(e?.message === 'busy' ? t('abk.busy') : String(e?.message || e)); }
   };
 
+  const mode = modePick ?? (status?.configured ? 'ai' : 'device');
+  const pickMode = (m: 'device' | 'ai') => { setModePick(m); try { localStorage.setItem('ml-listen-mode', m); } catch { /* */ } };
+
   return (
     <div className="mx-auto max-w-4xl">
+      <div className="mb-4 flex flex-wrap gap-2">
+        <Chip active={mode === 'device'} onClick={() => pickMode('device')}>{t('dvc.tab')}</Chip>
+        <Chip active={mode === 'ai'} onClick={() => pickMode('ai')}>{t('dvc.tabAi')}</Chip>
+      </div>
+      {mode === 'device' ? (
+        <>
+          {err && <Card className="mb-4 !border-wine/30"><p className="flex items-start gap-2 text-sm text-wine"><AlertTriangle size={16} className="mt-0.5 shrink-0" />{err}</p></Card>}
+          {prep !== null && !err && <Card className="mb-4"><p className="flex items-center gap-2 text-sm text-muted"><Loader2 size={16} className="animate-spin" />{t('abk.preparing')}{prep ? ` ${Math.round(prep * 100)}%` : ''}</p></Card>}
+          {text && <ListenDevice book={book} text={text} />}
+        </>
+      ) : (<>
+      {statusErr && <Card className="mb-4 !border-wine/30"><p className="flex items-start gap-2 text-sm text-wine"><AlertTriangle size={16} className="mt-0.5 shrink-0" />{statusErr} {t('dvc.tryFree')}</p></Card>}
       {/* the player */}
       <section className="mb-6 overflow-hidden rounded-3xl border border-line bg-card">
         <div className="flex flex-col gap-5 p-5 sm:flex-row sm:p-6">
@@ -185,6 +221,7 @@ export default function ListenPage() {
           <p className="mt-6 text-xs text-muted">{t(status?.provider === 'azure' ? 'abk.privacy.azure' : 'abk.privacy')}</p>
         </>
       )}
+      </>)}
     </div>
   );
 }

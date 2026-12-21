@@ -20,7 +20,9 @@ export function listVoices(lang: string): SpeechSynthesisVoice[] {
   const all = speechSynthesis.getVoices();
   const pre = lang.slice(0, 2).toLowerCase();
   const match = all.filter((v) => v.lang.toLowerCase().startsWith(pre));
-  return match.sort((a, b) => Number(b.localService) - Number(a.localService) || a.name.localeCompare(b.name));
+  // natural-sounding voices first (Edge "… Online (Natural)", Google), then voices that work offline
+  const score = (v: SpeechSynthesisVoice) => (/natural/i.test(v.name) ? 4 : 0) + (/online/i.test(v.name) ? 2 : 0) + (/google/i.test(v.name) ? 1 : 0) + (v.localService ? 0.5 : 0);
+  return match.sort((a, b) => score(b) - score(a) || a.name.localeCompare(b.name));
 }
 export function onVoicesChanged(cb: () => void) {
   if (!('speechSynthesis' in window)) return () => {};
@@ -129,4 +131,5 @@ export function stop() {
   src = null;
   useTts.setState({ status: 'idle' });
 }
+export const currentSource = () => src;
 export const ttsActive = () => useTts.getState().status !== 'idle';
