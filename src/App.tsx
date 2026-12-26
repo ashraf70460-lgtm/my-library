@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { useStore, useT, useLang, useCollections, useSessions } from './store';
 import { Logo, Toasts, IconButton } from './components/ui';
-import { InstallButton, InstallIcon } from './components/Install';
+import { InstallButton, InstallHelp, InstallIcon } from './components/Install';
 import { startSync } from './lib/sync';
 import { startCloud, useCloud } from './lib/cloud';
 import { storageAvailable } from './lib/storage';
@@ -339,7 +339,7 @@ export default function App() {
       </div>
 
       {s.readerBookId && <Suspense fallback={<div className="fixed inset-0 z-[70] flex items-center justify-center bg-ivory">{t('loading')}</div>}><Reader key={s.readerBookId} bookId={s.readerBookId} /></Suspense>}
-      <MiniPlayer /><OcrPill /><UpdatePill /><Toasts />
+      <MiniPlayer /><OcrPill /><UpdatePill /><InstallHelp /><Toasts />
     </div>
   );
 }
