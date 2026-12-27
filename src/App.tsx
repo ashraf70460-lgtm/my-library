@@ -16,6 +16,7 @@ import { BackupBadge } from './components/SafetyCard';
 import { OldCopyBanner } from './components/OldCopyBanner';
 import { startLinkedFolder } from './lib/linkedFolder';
 import { consumeShared } from './lib/shareTarget';
+import { dropBootPic, saveBootPic } from './lib/bootPic';
 import { useDevices, syncNow } from './lib/devices';
 import { cloudConfig } from './lib/cloud';
 import { requestPersist } from './lib/storage';
@@ -135,7 +136,8 @@ export default function App() {
   const sessions = useSessions();
   const pinned = useCollections().filter((c) => c.pinned);
 
-  useEffect(() => { if (started) return; started = true; s.init().then(() => { ensureRestorePoint().finally(() => { startSync(); afterFirstScreen(() => startCloud(), 2500); afterFirstScreen(() => import('./lib/audio/audiobook').then((m) => m.resumeAudioJob()).catch(() => {}), 6000); requestPersist().catch(() => {}); setTimeout(() => { const ric = (window as any).requestIdleCallback; ric ? ric(() => autoSnapshot(), { timeout: 30000 }) : autoSnapshot(); }, 10000); import('./lib/dupes').then((m) => m.autoJoinWhenIdle((n) => useStore.getState().toast(useStore.getState().t('dup.joinedN', { n })))).catch(() => {}); startLinkedFolder((n) => useStore.getState().toast(useStore.getState().t('lf.found', { n }))).catch(() => {}); consumeShared().catch(() => {}); setInterval(() => autoSnapshot(), 30 * 60000); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') autoSnapshot(); }); }); }); }, []);
+  useEffect(() => { if (started) return; started = true; s.init().then(() => { ensureRestorePoint().finally(() => { startSync(); afterFirstScreen(() => startCloud(), 2500); afterFirstScreen(() => import('./lib/audio/audiobook').then((m) => m.resumeAudioJob()).catch(() => {}), 6000); requestPersist().catch(() => {}); setTimeout(() => { const ric = (window as any).requestIdleCallback; ric ? ric(() => autoSnapshot(), { timeout: 30000 }) : autoSnapshot(); }, 10000); import('./lib/dupes').then((m) => m.autoJoinWhenIdle((n) => useStore.getState().toast(useStore.getState().t('dup.joinedN', { n })))).catch(() => {}); startLinkedFolder((n) => useStore.getState().toast(useStore.getState().t('lf.found', { n }))).catch(() => {}); consumeShared().catch(() => {}); afterFirstScreen(() => saveBootPic(), 5000); setInterval(() => autoSnapshot(), 30 * 60000); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { saveBootPic(); autoSnapshot(); } }); }); }); }, []);
+  useEffect(() => { if (s.ready) dropBootPic(); }, [s.ready]);
   useEffect(() => {
     const root = document.documentElement;
     root.lang = lang; root.dir = lang === 'ar' ? 'rtl' : 'ltr';

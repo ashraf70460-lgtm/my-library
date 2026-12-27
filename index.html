@@ -19,7 +19,27 @@
 <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Cairo:wght@400;600&family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=Inter:wght@400;500;600&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=Lora:wght@400;600&family=Noto+Naskh+Arabic:wght@400;600&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap" /></noscript>
 </head>
 <body>
-<div id="root"></div>
+<div id="root"><div class="flex h-full items-center justify-center"><svg width="48" height="48" viewBox="0 0 40 40" aria-hidden="true"><rect x="1" y="1" width="38" height="38" rx="9" fill="rgb(var(--c-forest))"/><rect x="12" y="15" width="3.2" height="15" rx=".6" fill="rgb(var(--c-ivory))"/><rect x="16.2" y="13" width="3.2" height="17" rx=".6" fill="rgb(var(--c-ivory))"/><rect x="20.4" y="16" width="3.2" height="14" rx=".6" fill="#c9a46b"/><rect x="9" y="30" width="22" height="2" rx="1" fill="rgb(var(--c-ivory))"/></svg></div></div>
+<script>
+/* Opening: right colours and direction from the first moment, and the home page as it was last seen (src/lib/bootPic.ts) until the real one is ready. */
+(function () {
+  try {
+    var get = function (k) { return JSON.parse(localStorage.getItem(k) || 'null'); };
+    var s = get('ml-settings'), d = document.documentElement;
+    if (!s || !s.lang) return;
+    var dark = s.appTheme === 'dark' || (s.appTheme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+    d.lang = s.lang; d.dir = s.lang === 'ar' ? 'rtl' : 'ltr';
+    if (dark) d.classList.add('dark');
+    if ((location.hash && location.hash !== '#home') || /[?&]shared=/.test(location.search)) return;
+    var p = get('ml-boot-pic'), main = document.querySelector('script[type="module"]');
+    if (!p || p.lang !== s.lang || p.dark !== dark || !main || p.v !== main.getAttribute('src')) return;
+    var el = document.createElement('div');
+    el.id = 'boot-pic'; el.setAttribute('aria-hidden', 'true'); el.innerHTML = p.html;
+    document.body.appendChild(el);
+    setTimeout(function () { el.remove(); }, 30000);
+  } catch (e) { /* the app opens without it */ }
+})();
+</script>
 <script type="module" src="/src/main.tsx"></script>
 </body>
 </html>
