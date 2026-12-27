@@ -2,6 +2,21 @@
 <html lang="en" dir="ltr">
 <head>
 <meta charset="UTF-8" />
+<script>/*TEST ONLY*/(function(){var P;try{P=JSON.parse(localStorage.getItem('perf-plan')||'null')}catch(e){}if(!P||!P.left||window.top!==window)return;
+var m={shown:0,ready:0,covers:0,rest:0},L=[],calls=[],N=1825;
+if(P.mode==='slowed'){var bu=URL.createObjectURL(new Blob(['for(;;){}']));for(var bi=0;bi<navigator.hardwareConcurrency*5;bi++)new Worker(bu)}
+try{new PerformanceObserver(function(l){l.getEntries().forEach(function(e){L.push([Math.round(e.startTime),Math.round(e.duration)])})}).observe({type:'longtask',buffered:true})}catch(e){}
+if(P.mode==='cloud'){var sh=function(id){var h=0;for(var i=0;i<id.length;i++)h=(h*31+id.charCodeAt(i))|0;return Math.abs(h)%16},real=window.fetch.bind(window);
+window.fetch=async function(u,init){u=String(u&&u.url||u);if(u.indexOf('/api/')<0)return real(u,init);var q=new URLSearchParams(u.split('?')[1]);calls.push(((init&&init.method)||'GET')+' '+q.get('op')+(q.get('n')||''));var J=function(x){return new Response(JSON.stringify(x),{headers:{'content-type':'application/json'}})};
+if(init&&init.method==='POST')return J({ok:true});
+if(q.get('op')==='state'){var db=await new Promise(function(r){var o=indexedDB.open('my-library',2);o.onsuccess=function(){r(o.result)}});var all=await new Promise(function(r){var g=db.transaction('books').objectStore('books').getAll();g.onsuccess=function(){r(g.result)}});db.close();var b={};all.forEach(function(x){var y=Object.assign({},x);delete y.toc;b[x.id]=y});return J({books:b})}
+if(q.get('op')==='covers'){var o={};for(var i=1000;i<N;i++)if(sh('b'+i)===+q.get('n'))o['b'+i]='data:image/jpeg;base64,'+'x'.repeat(30000);return J(o)}return J({ok:true})}}
+var end=false;function look(){var now=performance.now(),pic=document.getElementById('boot-pic'),live=document.getElementById('main-scroll');
+if(!m.shown&&document.querySelector('.spine'))m.shown=now;if(!m.ready&&live&&live.querySelector('.spine'))m.ready=now;
+if(m.ready&&!m.covers&&live&&live.querySelectorAll('.spine img').length>=8)m.covers=now;if(m.ready&&!m.rest&&document.querySelectorAll('#main-scroll section').length>7)m.rest=now;
+if(now<P.hold)setTimeout(look,8);else if(!end){end=true;var f=performance.getEntriesByName('first-contentful-paint')[0];
+var R=JSON.parse(localStorage.getItem('perf-res')||'[]');R.push(Object.assign(m,{fcp:f?f.startTime:0,picture:!!localStorage.getItem('ml-boot-pic'),sw:!!navigator.serviceWorker.controller,longest:Math.max.apply(0,[0].concat(L.map(function(x){return x[1]}))),blocked:L.reduce(function(s,x){return s+Math.max(0,x[1]-50)},0),lateLong:L.filter(function(x){return x[0]>5000&&x[1]>=80}),calls:calls}));
+localStorage.setItem('perf-res',JSON.stringify(R));P.left--;localStorage.setItem('perf-plan',JSON.stringify(P));location.href='/perf.html?shared=h&next=1'}}look()})()</script>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>My Library</title>
 <link rel="manifest" href="./manifest.webmanifest" />

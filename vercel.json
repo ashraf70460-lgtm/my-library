@@ -44,7 +44,7 @@
   ],
   "rewrites": [
     {
-      "source": "/((?!assets/|api/|icons/|screenshots/|pdfjs/|sw.js|manifest.webmanifest).*)",
+      "source": "/((?!assets/|api/|icons/|screenshots/|pdfjs/|perf.html|sw.js|manifest.webmanifest).*)",
       "destination": "/index.html"
     }
   ],
