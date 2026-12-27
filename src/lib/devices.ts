@@ -47,7 +47,7 @@ export async function syncNow(): Promise<SyncReport> {
     if (!cloudConfig().key) throw new Error('no-cloud');
     if (!cloudReady()) { const ok = await startCloud(); if (!ok) throw new Error('offline'); }
     await flushCloud();
-    await pullCloud();
+    await pullCloud(true);
     report.merged = await mergeSameFileRecords();
     if (report.merged) await flushCloud();
     const me = thisDevice();

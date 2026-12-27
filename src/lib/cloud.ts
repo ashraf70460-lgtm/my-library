@@ -65,7 +65,7 @@ export async function startCloud(): Promise<boolean> {
 }
 
 /** Download the shared state and merge it into this device (newest edit of each record wins). */
-export async function pullCloud() {
+export async function pullCloud(askAgain = false) {
   if (!cloudReady()) return;
   useCloud.setState({ status: 'syncing' });
   try {
@@ -84,7 +84,7 @@ export async function pullCloud() {
       }
     }
     applying = false;
-    await pullCovers();
+    await pullCovers(askAgain);
     await flushCloud();
     useCloud.setState({ status: 'on', lastSync: Date.now() });
     // two devices may have added the same book file separately: join those entries (nothing is deleted)
@@ -97,18 +97,32 @@ export async function pullCloud() {
 
 const shardOf = (id: string) => { let h = 0; for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0; return Math.abs(h) % 16; };
 
-async function pullCovers() {
+/** Covers the cloud was asked for and did not have (book -> when). They are asked for again after a week, or with
+ *  the Sync button; before, every opening downloaded those cover files again, megabytes each, for nothing. */
+const ABSENT_KEY = 'ml-cloud-nocover';
+const ASK_AGAIN_MS = 7 * 86400_000;
+
+async function pullCovers(askAgain: boolean) {
   const have = new Set(await allKeys('covers'));
   const books = Object.values(useStore.getState().books).filter((b) => !b.deleted);
   const missing = books.filter((b) => b.hasCover && !have.has(b.id));
-  const shards = [...new Set(missing.map((b) => shardOf(b.id)))];
+  const asked = lsGet<Record<string, number>>(ABSENT_KEY, {});
+  const absent: Record<string, number> = {};
+  for (const b of missing) if (asked[b.id]) absent[b.id] = asked[b.id]; // forget books that are gone or have their cover now
+  const now = Date.now();
+  const shards = [...new Set(missing.filter((b) => askAgain || !absent[b.id] || now - absent[b.id] > ASK_AGAIN_MS).map((b) => shardOf(b.id)))];
+  let got = 0;
   for (const n of shards) {
     try {
       const covers: Record<string, string> = await (await api('covers', {}, `&n=${n}`)).json();
-      for (const b of missing) if (shardOf(b.id) === n && covers[b.id]) await saveCover(b.id, covers[b.id]);
-    } catch { /* covers are optional */ }
+      for (const b of missing) {
+        if (shardOf(b.id) !== n) continue;
+        if (covers[b.id]) { await saveCover(b.id, covers[b.id]); delete absent[b.id]; got++; } else absent[b.id] = now;
+      }
+    } catch { /* covers are optional; a failed download is tried again next time */ }
   }
-  if (missing.length) useStore.setState((s) => ({ books: { ...s.books } }));
+  if (missing.length || Object.keys(asked).length) lsSet(ABSENT_KEY, absent);
+  if (got) useStore.setState((s) => ({ books: { ...s.books } }));
   // covers this device has that the cloud may lack (first connection)
   if (!cloudConfig().key) return;
   const pushedKey = 'ml-cloud-covers';
@@ -137,20 +151,23 @@ export async function flushCloud() {
     }
     await send();
     if (dirtyCovers.size) {
-      const byShard = new Map<number, Record<string, string>>();
-      for (const id of dirtyCovers) {
-        const c = await loadCover(id);
-        if (!c) continue;
-        const n = shardOf(id);
-        if (!byShard.has(n)) byShard.set(n, {});
-        byShard.get(n)![id] = c;
-      }
-      const done = [...dirtyCovers];
-      dirtyCovers.clear();
-      for (const [n, covers] of byShard) await api('covers', { method: 'POST', body: JSON.stringify(covers) }, `&n=${n}`);
       const pushedKey = 'ml-cloud-covers';
-      const prev = lsGet<{ ids: string[] }>(pushedKey, { ids: [] }).ids;
-      lsSet(pushedKey, { ids: [...new Set([...prev, ...done])] });
+      const ids = [...dirtyCovers].sort((a, b) => shardOf(a) - shardOf(b));
+      dirtyCovers.clear();
+      // small batches, each remembered as soon as it is saved: one that fails no longer makes every opening send them all again
+      let batchC: Record<string, string> = {}, done: string[] = [], n = -1, bytes = 0;
+      const sendCovers = async () => {
+        if (bytes) await api('covers', { method: 'POST', body: JSON.stringify(batchC) }, `&n=${n}`);
+        if (done.length) lsSet(pushedKey, { ids: [...new Set([...lsGet<{ ids: string[] }>(pushedKey, { ids: [] }).ids, ...done])] });
+        batchC = {}; done = []; bytes = 0;
+      };
+      for (const id of ids) {
+        const c = await loadCover(id);
+        if (shardOf(id) !== n || bytes + (c?.length || 0) > 1_500_000) { await sendCovers(); n = shardOf(id); }
+        if (c) { batchC[id] = c; bytes += c.length; }
+        done.push(id);
+      }
+      await sendCovers();
     }
     useCloud.setState({ lastSync: Date.now() });
   } catch (e: any) {

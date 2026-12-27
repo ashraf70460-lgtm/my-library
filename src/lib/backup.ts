@@ -1,7 +1,7 @@
 import type JSZipT from 'jszip';
 const loadZip = async () => (await import('jszip')).default;
 import { useStore } from '../store';
-import { RECORD_KINDS, loadFile, saveFile as storeFile, saveCover, loadCover, putMany, clearAll, get, put } from './storage';
+import { RECORD_KINDS, loadFile, saveFile as storeFile, saveCover, loadCover, putMany, clearAll, get, hasKey, put } from './storage';
 import { countryName } from './world';
 import { genreLabel } from './genres';
 import { pull } from './sync';
@@ -135,7 +135,7 @@ const RP_KEY = 'restore-point-2.0';
 /** Save one snapshot of every record (not the book files, which are never changed) the first time 2.0 runs. */
 export async function ensureRestorePoint() {
   try {
-    if (await get('kv', RP_KEY)) return;
+    if (await hasKey('kv', RP_KEY)) return; // only asks whether it is there: the copy itself is many megabytes
     const s = useStore.getState();
     if (!Object.keys(s.books).length) { await put('kv', RP_KEY, { at: Date.now(), json: '' }); return; }
     await put('kv', RP_KEY, { at: Date.now(), json: exportJson() });

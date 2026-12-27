@@ -9,7 +9,7 @@ import { useFavoriteAuthors } from './Favorites';
 import { Button, Card, EmptyState, Ring, SectionHeader, Watermark } from '../components/ui';
 import { ContinueCard, Shelf, BookCover } from '../components/books';
 import { byDay, dayKey, addDays, goalProgress, streaks } from '../lib/stats';
-import { fmtDate, fmtNum } from '../i18n';
+import { fmtDate, fmtNum, translate } from '../i18n';
 import type { Book } from '../types';
 import { InstallBanner } from '../components/Install';
 
@@ -48,6 +48,8 @@ export default function HomePage() {
   const doneYear = books.filter((b) => b.status === 'completed' && b.completedAt && new Date(b.completedAt).getFullYear() === year).length;
   const recent = useMemo(() => [...books].sort((a, b) => b.addedAt - a.addedAt).slice(0, 14), [books]);
   const recommended = useMemo(() => recommend(books), [books]);
+  const suggested = useMemo(() => recommended.slice(0, 12), [recommended]);
+  const reasons = useMemo(() => reasonsFor(suggested, likedBooks(books), (k, v) => translate(lang, k, v), lang), [suggested, books, lang]);
   const wide = useWide();
   // the top of the page is drawn first; the sections further down follow a moment later
   const [rest, setRest] = useState(false);
@@ -100,7 +102,7 @@ export default function HomePage() {
 
         <section className="mb-10">
           <SectionHeader title={t('home.recommended')} />
-          <Shelf books={recommended.slice(0, 12)} reasons={reasonsFor(recommended.slice(0, 12), likedBooks(books), t, lang)} />
+          <Shelf books={suggested} reasons={reasons} />
         </section>
 
         <section className="mb-10">

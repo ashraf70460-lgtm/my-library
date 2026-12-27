@@ -1,5 +1,5 @@
 // My Library service worker: lets the app open offline and load fast.
-const VERSION = 'ml-v26';
+const VERSION = 'ml-v27';
 // Two lasting caches: the page itself, and the app's files (each file name changes when its content changes).
 const SHELL = 'ml-shell';
 const ASSETS = 'ml-assets';
@@ -19,6 +19,20 @@ self.addEventListener('activate', (e) => {
 });
 async function tellPages(msg) { for (const c of await self.clients.matchAll({ type: 'window' })) c.postMessage(msg); }
 
+// The page's own code and styles, saved before a new version takes over: the next opening then has everything on the
+// device. (Before, only the page was saved, and the first opening after an update waited for the code to download.)
+async function saveMainFiles(text) {
+  const files = [...text.matchAll(/(?:src|href)="(?:\.\/|\/)?(assets\/[^"]+\.(?:js|css))"/g)].map((x) => new URL('/' + x[1], self.location.origin).href);
+  if (!files.length) throw new Error('not the app page');
+  const cache = await caches.open(ASSETS);
+  await Promise.all([...new Set(files)].map(async (f) => {
+    if (await cache.match(f, { ignoreVary: true })) return;
+    const r = await fetch(f, { credentials: 'same-origin' });
+    if (!r.ok || !/javascript|css/.test(r.headers.get('content-type') || '')) throw new Error('could not save ' + f);
+    await cache.put(f, r);
+  }));
+}
+
 // Opening the app: show the saved copy straight away (no waiting for the internet), then fetch the newest
 // version in the background; if it changed, the page is told so it can offer "Reload".
 async function openApp(e) {
@@ -29,6 +43,7 @@ async function openApp(e) {
     if (r.ok && r.type === 'basic') {
       const text = await r.clone().text();
       const old = await savedText;
+      if (old !== null && old !== text) await saveMainFiles(text); // if this fails, the version on the device stays in use
       await cache.put('./index.html', r.clone());
       if (old !== null && old !== text) await tellPages({ type: 'ml-update' });
     }
@@ -66,6 +81,6 @@ self.addEventListener('fetch', (e) => {
     return;
   }
   if ((sameOrigin && url.pathname.startsWith('/assets/')) || fonts || (sameOrigin && (url.pathname.startsWith('/icons/') || url.pathname.startsWith('/pdfjs/') || url.pathname.startsWith('/ocr/')))) {
-    e.respondWith(caches.match(req).then((hit) => hit || fetch(req).then((r) => { if (r.ok || r.type === 'opaque') { const copy = r.clone(); caches.open(ASSETS).then((c) => c.put(req, copy)); } return r; })));
+    e.respondWith(caches.match(req, { ignoreVary: true }).then((hit) => hit || fetch(req).then((r) => { if (r.ok || r.type === 'opaque') { const copy = r.clone(); caches.open(ASSETS).then((c) => c.put(req, copy)); } return r; })));
   }
 });

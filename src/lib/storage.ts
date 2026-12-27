@@ -32,6 +32,20 @@ export async function getAll<T>(store: RecordKind): Promise<T[]> {
   if (!db) return [...m(store).values()];
   return db.getAll(store);
 }
+/** Every record of every kind, read together in one go (used when the app opens). */
+export async function getAllRecords(): Promise<Record<RecordKind, any[]>> {
+  const db = await getDB();
+  const lists = db
+    ? await (async () => { const tx = db.transaction([...RECORD_KINDS], 'readonly'); return Promise.all(RECORD_KINDS.map((k) => tx.objectStore(k).getAll())); })()
+    : RECORD_KINDS.map((k) => [...m(k).values()]);
+  return Object.fromEntries(RECORD_KINDS.map((k, i) => [k, lists[i]])) as Record<RecordKind, any[]>;
+}
+/** Is there anything under this key? Does not read the value (some are many megabytes). */
+export async function hasKey(store: RecordKind | BlobStore, key: string): Promise<boolean> {
+  const db = await getDB();
+  if (!db) return m(store).has(key);
+  return (await db.count(store, key)) > 0;
+}
 export async function put(store: RecordKind | BlobStore, key: string, value: any) {
   const db = await getDB();
   if (!db) { m(store).set(key, value); return; }
@@ -89,8 +103,17 @@ export async function isPersisted(): Promise<boolean> {
   try { return (await navigator.storage?.persisted?.()) ?? false; } catch { return false; }
 }
 
+const plain = (x: unknown): x is object => !!x && typeof x === 'object' && !Array.isArray(x);
 export function lsGet<T>(key: string, fallback: T): T {
-  try { const v = localStorage.getItem(key); return v ? { ...fallback, ...JSON.parse(v) } : fallback; } catch { return fallback; }
+  try {
+    const raw = localStorage.getItem(key);
+    const v = raw ? JSON.parse(raw) : null;
+    if (v == null) return fallback;
+    if (plain(fallback)) return plain(v) ? { ...fallback, ...v } : fallback; // settings: fill in anything added later
+    // lists, texts and numbers come back as they were saved
+    if (fallback != null && (Array.isArray(v) !== Array.isArray(fallback) || typeof v !== typeof fallback)) return fallback;
+    return v as T;
+  } catch { return fallback; }
 }
 export function lsSet(key: string, v: unknown) {
   try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* ignore */ }

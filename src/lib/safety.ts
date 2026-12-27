@@ -30,20 +30,31 @@ export function installErrorLog() {
 // ---------- Automatic snapshots of all records (verified, last 7 kept) ----------
 export interface SnapMeta { id: string; at: number; bytes: number; counts: Record<string, number>; verified: boolean }
 const SNAP_LIST = 'snapshots';
-const liveCounts = () => { const s = useStore.getState() as any; const c: Record<string, number> = {}; for (const k of RECORD_KINDS) c[k] = Object.values(s[k] as Record<string, any>).filter((r) => !r.deleted).length; return c; };
+/** All records as one JSON text (same content as exportJson), written in small steps so the screen never freezes on a big library. */
+async function recordsJson(): Promise<{ json: string; counts: Record<string, number> }> {
+  const s = useStore.getState() as any; // records are never changed in place, so this stays one consistent moment
+  const parts: string[] = [JSON.stringify({ app: 'my-library', version: 1, exportedAt: new Date().toISOString(), settings: { ...s.settings, telegram: { ...s.settings.telegram, token: '' } } }).slice(0, -1)];
+  const counts: Record<string, number> = {};
+  for (const k of RECORD_KINDS) {
+    const list = Object.values(s[k] as Record<string, any>);
+    counts[k] = list.filter((r) => !r.deleted).length;
+    parts.push(`,"${k}":[`);
+    for (let i = 0; i < list.length; i += 100) {
+      parts.push((i ? ',' : '') + list.slice(i, i + 100).map((r) => JSON.stringify(r)).join(','));
+      if (document.visibilityState === 'visible') await new Promise((r) => setTimeout(r, 0));
+    }
+    parts.push(']');
+  }
+  parts.push('}');
+  return { json: parts.join(''), counts };
+}
 export async function listSnapshots(): Promise<SnapMeta[]> { return (await get<SnapMeta[]>('kv', SNAP_LIST)) || []; }
 export async function takeSnapshot(): Promise<SnapMeta> {
-  const json = exportJson();
-  const counts = liveCounts();
+  const { json, counts } = await recordsJson();
   const id = 'snap-' + new Date().toISOString().slice(0, 10);
   await put('kv', id, json);
-  // verify: read it back from storage and compare every record count
-  const back = await get<string>('kv', id);
-  let verified = false;
-  try {
-    const d = JSON.parse(back || '');
-    verified = d.app === 'my-library' && RECORD_KINDS.every((k) => (d[k] || []).filter((r: any) => !r.deleted).length === counts[k]);
-  } catch { verified = false; }
+  // verify: read it back from storage; it must be exactly the text that was written
+  const verified = (await get<string>('kv', id)) === json;
   const meta: SnapMeta = { id, at: Date.now(), bytes: json.length, counts, verified };
   let list = (await listSnapshots()).filter((m) => m.id !== id);
   list.unshift(meta);

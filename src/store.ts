@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type { Annotation, AuthorMeta, Book, BookStatus, Challenge, Collection, JournalEntry, Lang, Session, Settings, WishItem } from './types';
-import { RECORD_KINDS, type RecordKind, getAll, put, del, lsGet, lsSet, deleteFile, storageAvailable } from './lib/storage';
+import { RECORD_KINDS, type RecordKind, getAllRecords, put, del, lsGet, lsSet, deleteFile, storageAvailable } from './lib/storage';
 import { translate } from './i18n';
 
 export type Route = { name: string; id?: string; q?: string };
@@ -67,6 +67,10 @@ export const onLocalChange = (l: Listener) => listeners.push(l);
 
 export const uid = (p = '') => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
+/** Start reading the library straight away, while the rest of the app is still being set up. */
+let early: ReturnType<typeof getAllRecords> | null = null;
+export function preloadRecords() { early ??= getAllRecords(); early.catch(() => {}); }
+
 export const useStore = create<State>((set, getS) => ({
   ready: false,
   books: {}, annotations: {}, sessions: {}, journal: {}, collections: {}, authors: {}, challenges: {}, wishlist: {},
@@ -87,10 +91,11 @@ export const useStore = create<State>((set, getS) => ({
     s.reminders = { ...defaultSettings.reminders, ...s.reminders };
     s.telegram = { ...defaultSettings.telegram, ...s.telegram };
     const maps: Partial<Maps> = {};
+    const lists = await (early ?? getAllRecords()).catch(() => getAllRecords());
+    early = null;
     for (const k of RECORD_KINDS) {
-      const all = await getAll<any>(k);
       const m: Record<string, any> = {};
-      for (const r of all) m[r.id] = r;
+      for (const r of lists[k]) m[r.id] = r;
       (maps as any)[k] = m;
     }
     const hash = location.hash.replace('#', '');
