@@ -1,0 +1,45 @@
+<!doctype html><meta charset="utf-8"><title>perf harness (test previews only)</title>
+<body style="font:14px sans-serif;margin:8px">
+<button id="seed">Seed test library</button> <button id="run">Run normal x5</button> <button id="slow">Run slowed x5</button> <button id="cloud">Run cloud covers</button> <button id="snapday">Run daily copy</button> <button id="check">Check data</button>
+<pre id="out">idle</pre><div id="box" aria-hidden="true"></div>
+<script>
+const out=document.getElementById('out'),log=(s)=>{out.textContent+='\n'+s};
+const STORES=['books','annotations','sessions','journal','collections','authors','challenges','wishlist','files','covers','content','kv'];
+const open=()=>new Promise((res,rej)=>{const r=indexedDB.open('my-library',2);r.onupgradeneeded=()=>{for(const s of STORES)if(!r.result.objectStoreNames.contains(s))r.result.createObjectStore(s)};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
+const done=(tx)=>new Promise((res,rej)=>{tx.oncomplete=res;tx.onerror=()=>rej(tx.error)});
+const N=1825,W='ظل الريح مئة عام من العزلة ذاكرة الجسد موسم الهجرة إلى الشمال أولاد حارتنا الجريمة والعقاب الحرب والسلم رجال في الشمس'.split(' ');
+let seedN=7;const rnd=()=>{seedN=(seedN*1103515245+12345)&0x7fffffff;return seedN/0x7fffffff};
+const words=(n)=>Array.from({length:n},()=>W[Math.floor(rnd()*W.length)]).join(' ');
+const G=['novel','history','poetry','philosophy','biography','short-stories'],C=['eg','sd','ru','fr','jp','co','us','gb','iq','lb'];
+function cover(i){const c=document.createElement('canvas');c.width=300;c.height=450;const x=c.getContext('2d');for(let k=0;k<260;k++){x.fillStyle=`hsl(${(i*37+k*11)%360} 50% ${30+k%40}%)`;x.fillRect(rnd()*300,rnd()*450,60,40)}return c.toDataURL('image/jpeg',.8)}
+seed.onclick=async()=>{out.textContent='seeding…';const db=await open();const now=Date.now(),D=864e5;
+ const books=[];for(let i=0;i<N;i++){const st=i%60===0?'reading':i%9===0?'completed':i%7===0?'want':'unread';books.push({id:'b'+i,updatedAt:now-i*60000,title:words(3)+' '+i,authors:['مؤلف '+(i%400)],genres:[G[i%6]],tags:[],countries:[C[i%10]],format:'pdf',fileHash:'hash'+String(i).padStart(6,'0'),fileName:i+'.pdf',fileSize:7.5e6+i*1000,hasCover:i%40!==0,pages:200+i%300,toc:i%3?Array.from({length:40},(_,k)=>({label:words(5),page:k*7+1,level:k%2})):[],status:st,favorite:i%50===0,favoritedAt:now-i*D,addedAt:now-i*3600000,progress:st==='reading'?.3:st==='completed'?1:0,completedAt:st==='completed'?now-i*D:undefined,lastOpenedAt:i%30===0?now-i*D:undefined,sourceFolder:'عصير الكتب/مؤلف '+(i%400),metaSource:{title:'filename',authors:'folder'},unverified:['authors'],subjects:[]})}
+ for(let a=0;a<N;a+=100){const tx=db.transaction(['books','covers','files'],'readwrite');for(const b of books.slice(a,a+100)){tx.objectStore('books').put(b,b.id);if(b.hasCover&&+b.id.slice(1)%50!==17)tx.objectStore('covers').put(cover(+b.id.slice(1)),b.id);tx.objectStore('files').put(new Blob([new Uint8Array(30000)]),b.fileHash)}await done(tx);out.textContent='seeding… '+a}
+ const tx=db.transaction(['sessions','annotations','collections','kv','content'],'readwrite');
+ for(let i=0;i<600;i++)tx.objectStore('sessions').put({id:'s'+i,updatedAt:now,bookId:'b'+(i*60%N),start:now-i*D/3,end:now-i*D/3+9e5,seconds:900,pages:10,chapters:0,day:new Date(now-i*D/3).toISOString().slice(0,10)},'s'+i);
+ for(let i=0;i<500;i++)tx.objectStore('annotations').put({id:'a'+i,updatedAt:now,bookId:'b'+(i*7%N),kind:'highlight',text:words(25),note:words(8),createdAt:now-i*D/4,page:3,color:'yellow'},'a'+i);
+ for(let i=0;i<20;i++)tx.objectStore('collections').put({id:'c'+i,updatedAt:now,name:'رف '+i,bookIds:books.slice(i*50,i*50+50).map(b=>b.id),createdAt:now},'c'+i);
+ const json=JSON.stringify({app:'my-library',version:1,books},null,1);
+ tx.objectStore('kv').put({at:now-20*D,json},'restore-point-2.0');
+ const today=new Date().toISOString().slice(0,10);const list=[];for(let i=0;i<7;i++){const id='snap-'+new Date(now-i*D).toISOString().slice(0,10);tx.objectStore('kv').put(json,id);list.push({id,at:now-i*D,bytes:json.length,counts:{books:N},verified:true})}
+ tx.objectStore('kv').put(list,'snapshots');
+ for(let i=0;i<150;i++)tx.objectStore('content').put({text:words(20000)},'b'+i);
+ await done(tx);db.close();
+ localStorage.setItem('ml-settings',JSON.stringify({lang:'ar',onboarded:true}));localStorage.removeItem('ml-cloud');localStorage.setItem('ml-installed','{"v":true}');
+ out.textContent='SEEDED books '+N+' records JSON '+(json.length/1e6).toFixed(1)+' MB; cores '+navigator.hardwareConcurrency};
+const KEYS=['fcp','shown','ready','covers','rest','longest','blocked'];
+const med=(a)=>a.slice().sort((x,y)=>x-y)[Math.floor(a.length/2)];
+const go=(mode,left,hold)=>{localStorage.setItem('perf-res','[]');localStorage.setItem('perf-plan',JSON.stringify({mode,left,hold}));setTimeout(()=>location.href='/',600)};
+run.onclick=()=>go('normal',6,6000);
+slow.onclick=()=>{window.open('/perf.html?burn=1','burn','width=300,height=200');setTimeout(()=>go('slowed',6,9000),1500)};
+cloud.onclick=()=>{localStorage.setItem('ml-cloud','{"key":"TEST-ONLY","autoUpload":"off"}');go('cloud',3,16000)};
+snapday.onclick=async()=>{const db=await open();const tx=db.transaction('kv','readwrite');tx.objectStore('kv').put([],'snapshots');await done(tx);db.close();go('daily copy',2,20000)};
+(async()=>{const q=location.search;if(q.includes('burn')){const u=URL.createObjectURL(new Blob(['for(;;){}']));const k=navigator.hardwareConcurrency*5;for(let i=0;i<k;i++)new Worker(u);document.title='burn '+k;out.textContent='burning '+k;return}
+ const P=JSON.parse(localStorage.getItem('perf-plan')||'null');if(!q.includes('next')||!P)return;
+ if(P.left>0){out.textContent='running '+P.mode+' left '+P.left;setTimeout(()=>location.href='/',500);return}
+ if(P.mode==='slowed')try{window.open('','burn').close()}catch{}
+ if(P.mode==='cloud')localStorage.removeItem('ml-cloud');
+ const R=JSON.parse(localStorage.getItem('perf-res')),S=R.slice(R.length>3?1:0);const o={};for(const k of KEYS)o[k]=Math.round(med(S.map(r=>r[k])));localStorage.removeItem('perf-plan');
+ out.textContent='RESULT '+P.mode+' runs '+S.length+' MEDIAN '+JSON.stringify(o)+' | '+R.map(r=>JSON.stringify(P.mode==='cloud'||P.mode==='daily copy'?{calls:r.calls.join(' '),longest:r.longest,late:r.lateLong}:{ready:Math.round(r.ready),shown:Math.round(r.shown),pic:r.picture,sw:r.sw})).join(' ')+' FINISHED'})();
+check.onclick=async()=>{const db=await open();const o={};for(const s of STORES)o[s]=await new Promise(r=>{const g=db.transaction(s).objectStore(s).count();g.onsuccess=()=>r(g.result)});const all=await new Promise(r=>{const g=db.transaction('books').objectStore('books').getAll();g.onsuccess=()=>r(g.result)});let h=0;const s=JSON.stringify(all.map(b=>({...b,updatedAt:0})));for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0;out.textContent='CHECK '+JSON.stringify(o)+' books hash '+h+' toc items '+all.reduce((n,b)=>n+(b.toc?.length||0),0);db.close();out.textContent+=' FINISHED'};
+</script>
